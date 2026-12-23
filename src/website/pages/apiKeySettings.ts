@@ -565,7 +565,7 @@ export function renderApiKeySettingsPage(params: {
           <div class="env-kebab-wrap">
             <button type="button" class="krix-kebab-trigger" onclick="toggleKsEnvKebab(this, event)" aria-haspopup="menu" aria-expanded="false" aria-label="Variable actions">${renderSvg("more-vertical", 16)}</button>
             <div class="env-kebab-menu" role="menu" hidden>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleKsEnvReveal(this)">${renderSvg("eye", 15)}<span class="env-reveal-label">Show value</span></button>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleKsEnvReveal(this)"><span class="env-reveal-icon">${renderSvg("eye", 15)}</span><span class="env-reveal-label">Show value</span></button>
               <button type="button" class="krix-dropdown-item" role="menuitem" onclick="copyKsEnvValue(this)">${renderSvg("copy", 15)}<span>Copy value</span></button>
               <button type="button" class="krix-dropdown-item" role="menuitem" onclick="editKeyEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}">${renderSvg("edit", 15)}<span>Edit</span></button>
               <div class="krix-dropdown-divider"></div>
@@ -607,28 +607,25 @@ export function renderApiKeySettingsPage(params: {
       <div class="env-editor-grid">
         <div class="field">
           <label for="ksEnvName">Key</label>
-          <input type="text" id="ksEnvName" class="input mono" placeholder="Enter Your Environment Variable" maxlength="64" autocomplete="off" spellcheck="false">
+          <input type="text" id="ksEnvName" class="input mono" placeholder="Enter Your Environment Variable" maxlength="64" autocomplete="off" spellcheck="false" oninput="syncKsEnvDirty()">
         </div>
         <div class="field">
           <label for="ksEnvValue">Value</label>
-          <div class="ks-secret-row">
-            <input type="password" id="ksEnvValue" class="input mono" placeholder="Enter value" autocomplete="new-password">
-            <button type="button" class="btn ghost icon" onclick="toggleKsEnvInputMask()" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
+          <div class="ks-secret-edit">
+            <input type="password" id="ksEnvValue" class="input mono" placeholder="Enter value" autocomplete="new-password" oninput="syncKsEnvDirty()">
+            <button type="button" id="ksEnvMaskBtn" class="btn ghost icon" onclick="toggleKsEnvInputMask(this)" title="Show value" aria-label="Show value" aria-pressed="false">${renderSvg("eye", 15)}</button>
           </div>
         </div>
         <div class="field env-editor-full">
           <label for="ksEnvNote">Note <span style="color:var(--fg-3); font-weight:400;">(optional)</span></label>
-          <input type="text" id="ksEnvNote" class="input" placeholder="Short description for this variable" maxlength="80">
+          <input type="text" id="ksEnvNote" class="input" placeholder="Short description for this variable" maxlength="80" oninput="syncKsEnvDirty()">
         </div>
       </div>
 
-      <div class="env-editor-footer">
-        <label class="env-mask-toggle">
-          <span class="switch krix-switch"><input type="checkbox" id="ksEnvSecret" checked><span class="krix-slider"></span></span>
-          <span>Mask value</span>
-        </label>
-        <div class="env-editor-btns">
-          <button type="button" id="ksCancelEnvBtn" class="btn secondary" onclick="cancelKeyEnvEdit()" hidden>Cancel</button>
+      <div id="ksEnvActionsBar" class="ks-actions-bar" hidden aria-hidden="true">
+        <span class="ks-dirty-indicator"><span class="ks-dirty-dot"></span><span>Unsaved changes</span></span>
+        <div class="ks-actions-btns">
+          <button type="button" id="ksCancelEnvBtn" class="btn secondary" onclick="cancelKeyEnvEdit()">Cancel</button>
           <button type="button" id="ksSaveEnvBtn" class="btn primary" onclick="saveKeyEnvVar()">Save variable</button>
         </div>
       </div>
