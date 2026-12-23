@@ -1009,6 +1009,8 @@ export function renderApiKeySettingsPage(params: {
       .ks-secret-actions { display: flex; gap: 4px; flex-shrink: 0; }
       .ks-secret-edit { display: flex; align-items: center; gap: 6px; width: 100%; }
       .ks-secret-edit .input { flex: 1; min-width: 0; }
+      .ks-secret-edit .btn.icon { flex-shrink: 0; width: 38px; height: 38px; }
+      .env-reveal-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 
       /* Dirty-state Save / Cancel bar */
       .ks-actions-bar {
@@ -1022,6 +1024,7 @@ export function renderApiKeySettingsPage(params: {
       }
       .ks-actions-bar[hidden] { display: none !important; }
       .ks-actions-btns { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .ks-actions-btns .btn { min-width: 112px; justify-content: center; }
       .ks-dirty-indicator { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--fg-2); font-weight: 500; }
       .ks-dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 
