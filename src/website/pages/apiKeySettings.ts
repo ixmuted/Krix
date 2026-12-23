@@ -1911,5 +1911,6 @@ export function renderApiKeySettingsPage(params: {
     activeTab: "api",
     content,
     owner: params.owner,
+    footer: true,
   });
 }
