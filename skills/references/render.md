@@ -1,6 +1,6 @@
 # Render Tools Reference
 
-Cloud infrastructure management on Render via the Render REST API: workspaces, services, deploys, logs, metrics, env vars and PostgreSQL queries.
+Complete reference for all **21 Render tools** in Krix via the Render REST API: workspaces, web services, static sites, cron jobs, deploys, filtered logs, CPU/memory metrics, environment variables, and PostgreSQL queries.
 
 > **Availability:** Not every tool listed here is always on. The server owner (or the key's settings) can switch tools off, and tools that need a credential stay off until one is configured. If a tool is not in your tool list, it is disabled: do not call it, and tell the user which setting enables it.
 

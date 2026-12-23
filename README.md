@@ -1,94 +1,94 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="Krix logo" width="140" height="140" style="border-radius: 24px;" />
+<img src="assets/logo.png" alt="Krix logo" width="132" height="132" style="border-radius: 24px;" />
 
 # Krix
 
-**A multi-user Model Context Protocol (MCP) gateway: GitHub, Render, a sandboxed runtime and a code graph behind one authenticated endpoint.**
+**Multi-user Model Context Protocol (MCP) gateway unifying GitHub, Render, an isolated code sandbox, and an embedded code graph behind a single authenticated endpoint.**
 
-[![Node](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6.svg)](https://www.typescriptlang.org/)
-[![MCP SDK](https://img.shields.io/badge/MCP%20SDK-1.32-black.svg)](https://modelcontextprotocol.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?style=flat-square)](https://www.typescriptlang.org/)
+[![MCP SDK](https://img.shields.io/badge/MCP%20SDK-1.32-111111?style=flat-square)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## What is Krix?
+## Overview
 
-Krix is a self-hosted server that lets AI assistants (Claude, Gemini, ChatGPT, Cursor or any MCP client) work on real software projects. One connection gives the assistant tools to read and edit GitHub repositories, run code in an isolated sandbox, manage Render services, and analyze code structure through a graph database.
+Krix is a self-hosted MCP server built for real software engineering workflows with AI assistants such as Claude, Gemini, ChatGPT, and Cursor. Through one Streamable HTTP endpoint (`/mcp`), an assistant can browse and edit GitHub repositories, execute code and local Git workflows inside an isolated Linux sandbox, inspect and deploy Render services, share files, and analyze codebase structure with an embedded graph engine.
 
-It is built for more than one person: each user signs in with Google, gets their own API keys, their own encrypted provider credentials, their own sandbox, and their own per-tool on/off switches.
+Krix is multi-user by design: each user signs in with Google and gets isolated API keys, encrypted credentials, global and per-key sandbox environment variables, per-tool permissions, and their own unprivileged sandbox workspace.
 
 ## Contents
 
-1. [Features](#features)
-2. [Architecture](#architecture)
-3. [Quick start](#quick-start)
-4. [Connecting an MCP client](#connecting-an-mcp-client)
-5. [Tools](#tools)
-6. [Tool availability and toggles](#tool-availability-and-toggles)
-7. [Sandbox](#sandbox)
-8. [Files, uploads and Sandbox Store](#files-uploads-and-sandbox-store)
-9. [Multi-user model and quotas](#multi-user-model-and-quotas)
-10. [Security](#security)
-11. [Web dashboard and HTTP routes](#web-dashboard-and-http-routes)
-12. [Email notifications](#email-notifications)
-13. [Configuration](#configuration)
-14. [Project layout](#project-layout)
-15. [Development and testing](#development-and-testing)
-16. [Deployment](#deployment)
-17. [Agent skill](#agent-skill)
-18. [License](#license)
+- [Capabilities](#capabilities)
+- [Architecture](#architecture)
+- [Quick Start](#quick-start)
+- [Connecting an MCP Client](#connecting-an-mcp-client)
+- [Tool Suite & Availability](#tool-suite--availability)
+- [Sandbox & Environment Variables](#sandbox--environment-variables)
+- [Files, Uploads & Sandbox Store](#files-uploads--sandbox-store)
+- [Security & Multi-User Isolation](#security--multi-user-isolation)
+- [Web Dashboard](#web-dashboard)
+- [Configuration](#configuration)
+- [Project Layout](#project-layout)
+- [Development & Deployment](#development--deployment)
+- [Agent Skill](#agent-skill)
 
 ---
 
-## Features
+## Capabilities
 
-| Area | What you get |
+| Domain | Highlights |
 |---|---|
-| **GitHub** | 51 tools: tree/outline/grep/search, surgical edits, atomic multi-file commits, branches, PRs, issues, reviews, releases, teams, admin |
-| **Render** | 21 tools: workspaces, services, deploys, logs, metrics, env vars, Postgres queries |
-| **Sandbox** | 15 tools: 11 language runtimes, persistent shell, background processes, local git, file ops, file sharing |
-| **Code graph** | 29 tools (plus `web_search`): callers/callees, hierarchy, dead code, complexity, architecture reports |
-| **Auth** | Bearer / `x-api-key` keys, Google sign-in for the dashboard, OAuth 2.1 with dynamic client registration and PKCE |
-| **Isolation** | Per-user sandbox directories and Unix users, resource quotas, scrubbed child environments |
-| **Secrets** | Per-key GitHub and Render credentials encrypted at rest with AES-256-GCM; secrets redacted from tool output |
-| **Dashboard** | Keys, tool toggles, credentials, file store, usage stats, help pages |
-| **Email** | Account and security alerts through the Gmail API (HTTPS) or SMTP |
+| **GitHub (51 tools)** | Repository tree, AST outlines, regex grep, code search, surgical edits (`str_replace_editor`, `patch_contents`), atomic multi-file commits (`push_files`), branches, PRs, line-level reviews, issues, sub-issues, releases, secret scanning, and Copilot assignment. |
+| **Sandbox (15 tools)** | Isolated execution across 11 language runtimes, persistent shell, background process management, package installs, safe file operations, local Git sync, and GridFS file sharing/downloads. |
+| **Render (21 tools)** | Workspaces, web services, static sites, cron jobs, deploys, filtered logs, CPU/memory metrics, environment variables, and PostgreSQL queries. |
+| **Code Graph (30 tools)** | Embedded TypeScript code-graph engine (no external database required): symbol search, callers/callees, class hierarchy, dead code, cyclomatic complexity, architectural simulations, `git log` evolution, Cypher subset queries, and `web_search`. |
+| **MCP Resources & Prompts** | Live MCP resources and reusable slash-command workflow prompts alongside dynamic tool discovery. |
+| **Multi-User Auth** | Bearer / `x-api-key` authentication, Google OAuth dashboard sign-in, and OAuth 2.1 with Dynamic Client Registration (RFC 7591) and PKCE S256. |
+| **Environment Variables** | Encrypted Global (`/settings/env`) and Per-Key (`API Key Settings → Environment`) variables injected live into sandbox processes as `$VAR_NAME`. |
+| **Runtime Resilience** | Memory-aware execution governor tuned for 512 MB containers (400 MB ceiling, OOM child-sacrifice scoring, low-RAM child toolchains, smart command rerouting, Brotli/Gzip compression, and lean MongoDB pools). |
+
+---
 
 ## Architecture
 
+```text
+  MCP Client (Claude, Gemini, ChatGPT, Cursor, ...)
+                      │
+        HTTPS · Bearer API Key or OAuth 2.1
+                      ▼
+ ┌──────────────────────────────────────────────────────────┐
+ │                      Krix Server                         │
+ │             Express 5 · TypeScript · Node 20+            │
+ │                                                          │
+ │  Auth & Policy         Runtime & Security   Web UI       │
+ │  • Keys & OAuth 2.1    • 400 MB Governor    • /settings  │
+ │  • resolveToolState    • Smart CSP & CSRF   • /api       │
+ │  • AES-256-GCM Vault   • Probe & SSRF Guard • /upload    │
+ │                                                          │
+ │  ┌──────────┐ ┌──────────┐ ┌───────────┐ ┌────────────┐ │
+ │  │  GitHub  │ │  Render  │ │  Sandbox  │ │ Code Graph │ │
+ │  │ 51 tools │ │ 21 tools │ │  + Store  │ │  30 tools  │ │
+ │  └────┬─────┘ └────┬─────┘ └─────┬─────┘ └─────┬──────┘ │
+ └───────┼────────────┼─────────────┼─────────────┼────────┘
+         ▼            ▼             ▼             ▼
+    GitHub API   Render API    Per-User UID   Embedded Graph
+    (Octokit)     (REST)       Child Procs    (.json / .cgc)
+                                    │
+                     MongoDB (state, stats, GridFS)
 ```
-   MCP client (Claude, Gemini, ChatGPT, Cursor, ...)
-                      |
-        HTTPS: Bearer key  or  OAuth 2.1 token
-                      v
- +------------------------------------------------------------+
- |                        Krix server                         |
- |                    (Express 5, Node 20+)                   |
- |                                                            |
- |  Auth + sessions     Tool policy       Web dashboard       |
- |  keys, OAuth, Google resolveToolState  /settings /store    |
- |                                                            |
- |  +--------+ +--------+ +----------+ +-----------+          |
- |  | GitHub | | Render | | Sandbox  | | Code graph|          |
- |  |  tools | |  tools | | + files  | | (cgc CLI) |          |
- |  +---+----+ +---+----+ +----+-----+ +-----+-----+          |
- +------|----------|-----------|-------------|----------------+
-        v          v           v             v
-    GitHub API  Render API  Unprivileged   cgc graph
-    (Octokit)   (REST)      child procs    database
-                            per user
-                      MongoDB (state, stats, file store)
-```
 
-**Request flow:** a client calls `/mcp` with a key or token. Krix authenticates it, builds an MCP session, and on every `tools/list` and `tools/call` decides which tools that key may use. Tool calls run against GitHub or Render with that key's credentials, or in that user's sandbox.
+Every `/mcp` request is authenticated first, bound to the key's isolated session context, and evaluated against a single source of truth (`resolveToolState` in `src/toolDefaults.ts`) that governs `tools/list`, `tools/call`, OAuth scopes, and the web dashboard.
 
-## Quick start
+---
 
-**Prerequisites:** Node.js 20+, a MongoDB database (required in production), a Google OAuth client for dashboard sign-in. Docker is recommended if you want the sandbox.
+## Quick Start
+
+**Prerequisites:** Node.js 20+, MongoDB (required in production), and a Google OAuth client for dashboard sign-in. Docker is recommended for full OS-level sandbox isolation.
 
 ```bash
 git clone https://github.com/ixmuted/Krix.git
@@ -96,216 +96,191 @@ cd Krix
 npm install
 
 cp .env.example .env
-# Fill in .env. In production the server refuses to start with weak or placeholder secrets.
-# Generate each secret with:  openssl rand -hex 32
+# Generate distinct 32+ byte secrets for production:
+#   openssl rand -hex 32
 
-npm run dev          # tsx watch, reloads on change
+npm run dev            # Development watch mode (tsx)
 # or
 npm run build && npm start
 ```
 
-The server listens on `PORT` (default `3000`). Check `GET /healthz`, then open the site and sign in with the `OWNER_EMAIL` Google account to create your first API key.
+Krix listens on `PORT` (default `3000`). Verify health at `GET /healthz`, then open the dashboard and sign in with `OWNER_EMAIL` to create API keys and configure credentials.
 
-## Connecting an MCP client
+---
 
-Krix serves MCP over **Streamable HTTP** at `POST/GET /mcp`.
+## Connecting an MCP Client
 
-```
+Krix implements MCP **Streamable HTTP** at `POST/GET /mcp`:
+
+```text
 URL:     https://<your-host>/mcp
-Header:  Authorization: Bearer <your API key>      (or)   x-api-key: <your API key>
+Header:  Authorization: Bearer <your-api-key>   (or)   x-api-key: <your-api-key>
 ```
 
-Two ways to authenticate:
+Two authentication modes are supported:
 
-1. **API key.** Create one in the dashboard (API Keys page). Each key can carry its own GitHub/Render credentials and tool settings. `MCP_API_KEY` from `.env` is the primary (owner) key.
-2. **OAuth 2.1.** Clients that support discovery register themselves and send the user through consent. Tokens are scoped to `mcp:tools`, `mcp:sandbox`, `mcp:admin`.
+1. **API Keys** — Create and manage scoped keys in the dashboard (`/api`). Each key can override provider credentials, tool toggles, and sandbox environment variables. `MCP_API_KEY` acts as the owner's primary key.
+2. **OAuth 2.1** — Supports metadata discovery, Dynamic Client Registration (RFC 7591), PKCE S256, RS256-signed tokens, and revocable consent grants scoped to `mcp:tools`, `mcp:sandbox`, and `mcp:admin`.
 
 | Endpoint | Purpose |
 |---|---|
 | `/mcp` | MCP Streamable HTTP transport |
-| `/.well-known/oauth-protected-resource` | OAuth resource metadata |
-| `/.well-known/oauth-authorization-server` | OAuth server metadata |
-| `/.well-known/jwks.json` | Token signing keys |
-| `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` | OAuth 2.1 flow (RFC 7591, PKCE S256) |
-| `/server.json`, `/.well-known/mcp.json`, `/.well-known/mcp/server-card.json` | Discovery documents |
+| `/.well-known/oauth-protected-resource` | OAuth protected resource metadata |
+| `/.well-known/oauth-authorization-server` | OAuth authorization server metadata |
+| `/.well-known/jwks.json` | Public JWKS for RS256 token verification |
+| `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` | OAuth 2.1 lifecycle endpoints |
+| `/server.json`, `/.well-known/mcp.json`, `/.well-known/mcp/server-card.json` | MCP server discovery manifests |
 | `/gemini-extension.json` | Gemini CLI extension manifest |
 
-Passing the key in the query string (`?api_key=`) is off unless `ALLOW_QUERY_API_KEY=true`.
+Query-string keys (`?api_key=`) are disabled by default unless `ALLOW_QUERY_API_KEY=true`.
 
-## Tools
+---
 
-Krix exposes 117 tools in four groups. Full parameter docs live in [`skills/references/`](skills/references).
+## Tool Suite & Availability
 
-| Group | Count | Highlights | Reference |
+Krix ships with **117 tools** across four groups. Full parameter schemas and examples are documented in [`skills/references/`](skills/references).
+
+| Group | Count | Core Examples | Reference |
 |---|---|---|---|
-| GitHub (core) | 17 | `set_active_context`, `git_tree`, `view_file_outline`, `grep`, `search_code`, `get_file_contents`, `str_replace_editor`, `patch_contents`, `push_files`, `create_pull_request` | [github.md](skills/references/github.md) |
-| GitHub (extended) | 34 | issues, sub-issues, PR reads/updates/merges, line-level reviews, commits, tags, releases, teams, repo admin, secret scanning, Copilot assignment | [github.md](skills/references/github.md) |
-| Render | 21 | `list_services`, `create_web_service`, `trigger_deploy`, `list_logs`, `get_metrics`, `update_env_vars`, `query_render_postgres` | [render.md](skills/references/render.md) |
-| Sandbox | 15 | `sandbox_run`, `sandbox_exec`, `sandbox_install`, `sandbox_file`, `sandbox_store`, `git_clone`, `git_diff`, `git_commit_push` | [sandbox.md](skills/references/sandbox.md) |
-| Code graph | 29 + 1 | `add_code_to_graph`, `find_code`, `analyze_code_relationships`, `find_dead_code`, `find_most_complex_functions`, `generate_report`, `web_search` | [code-graph.md](skills/references/code-graph.md) |
+| **GitHub (Core)** | 17 | `set_active_context`, `git_tree`, `view_file_outline`, `grep`, `get_file_contents`, `str_replace_editor`, `patch_contents`, `push_files`, `create_pull_request` | [`github.md`](skills/references/github.md) |
+| **GitHub (Extended)** | 34 | Issues, sub-issues, PR reads/updates/merges, line-level reviews, commits, tags, releases, teams, secret scanning, Copilot assignment | [`github.md`](skills/references/github.md) |
+| **Render** | 21 | `list_services`, `create_web_service`, `trigger_deploy`, `list_logs`, `get_metrics`, `update_env_vars`, `query_render_postgres` | [`render.md`](skills/references/render.md) |
+| **Sandbox** | 15 | `sandbox_status`, `sandbox_run`, `sandbox_exec`, `sandbox_install`, `sandbox_ps`, `sandbox_file`, `sandbox_store`, `git_clone`, `git_commit_push` | [`sandbox.md`](skills/references/sandbox.md) |
+| **Code Graph** | 30 | `add_code_to_graph`, `find_code`, `analyze_code_relationships`, `find_dead_code`, `calculate_cyclomatic_complexity`, `generate_report`, `web_search` | [`code-graph.md`](skills/references/code-graph.md) |
 
-Design choices worth knowing:
+### Tool Resolution Order
 
-- **Surgical edits first.** `str_replace_editor` and `patch_contents` change a few lines instead of resending whole files; `push_files` commits many files atomically.
-- **Context defaults.** `set_active_context` stores `owner`, `repo`, `branch`, sandbox `cwd` and `env`, so later calls can omit them.
-- **Bounded output.** Responses are size-limited and passed through a redactor so tokens and keys do not leak into the model's context.
+Tool visibility is resolved deterministically in `resolveToolState`:
 
-## Tool availability and toggles
+1. **Server & credential guards** — Category disabled by host (e.g., `ENABLE_SANDBOX=false`) or required provider token missing.
+2. **Per-key override** — Explicit toggle on that specific API key.
+3. **Workspace override** — Global toggle in Settings (respecting Global Tool Lock).
+4. **Defaults** — Sandbox, file tools, and 17 core GitHub tools are on by default; extended GitHub, Render, and Code Graph tools are opt-in.
 
-Not every tool is on for every key. Whether a tool is on is decided in one place (`resolveToolState` in `src/toolDefaults.ts`) and used by `tools/list`, `tools/call`, OAuth scopes and the Settings pages, so they always agree.
+---
 
-Order of precedence:
+## Sandbox & Environment Variables
 
-1. **Hard blocks**: the server forbids the category (e.g. sandbox), or the tool needs a credential that is missing (GitHub token / Render key).
-2. **This key's own override.**
-3. **Workspace-wide override.**
-4. **Default.**
+### Isolated Execution
 
-Defaults: all sandbox and file tools plus 17 core GitHub tools are on. Extended GitHub tools, Render, and the code graph are **off until enabled** in Settings.
+All user-driven code executes in unprivileged child processes outside the server process:
 
-Because clients see only what is enabled, an assistant must not assume a tool exists. The bundled [skill](#agent-skill) tells the model to check its tool list and to report a disabled tool instead of retrying.
+- **11 runtimes:** Node.js, TypeScript (`tsx`, `bun`), Python 3, Go, Java, C, C++, Rust, Ruby, PHP, and Bash.
+- **Per-user Linux UID isolation:** Each sandbox drops privileges to its own non-root UID/GID (`SANDBOX_UID=10001+`) with private `HOME`/`TMPDIR` and `/app` locked via `chmod -R go-rwx`.
+- **Zero-exposure `gh` credential proxy:** GitHub CLI operations can run through an internal proxy so raw GitHub PATs never enter child environments.
+- **Memory & OOM resilience:** A built-in 400 MB runtime governor monitors process RSS and Linux cgroup memory, sets Linux OOM-killer child-sacrifice scores (`-200` parent / `+800` child), tunes child toolchains (`NODE_OPTIONS`, `MALLOC_ARENA_MAX=2`, `UV_THREADPOOL_SIZE=2`, single-threaded native builds), and applies smart low-RAM command flags (`npm`, `pip`, `git`, `make`, `grep`).
 
-## Sandbox
+### Global & Per-Key Environment Variables
 
-The sandbox runs user-driven code in child processes, never inside the server's own process.
+Users can store named environment variables in the dashboard for immediate use inside sandbox commands and scripts (`$MY_VAR`, `process.env.MY_VAR`, `os.environ["MY_VAR"]`):
 
-- **Runtimes:** Node, TypeScript (tsx, bun), Python, Go, Java, C++, Rust, Ruby, PHP, Bash and more (see `Dockerfile`).
-- **Persistent shell** per user, background process tracking (`sandbox_ps`, `sandbox_output`), package installs with validated registry specs.
-- **Local git** for clone, checkout, pull, status, diff, commit and push. Idle repositories are released after `REPO_IDLE_MINUTES` (default 30).
-- **Isolation:** each child runs as an unprivileged Unix user (a per-user uid from `SANDBOX_UID_BASE`..`+SANDBOX_UID_RANGE`, or a single shared `SANDBOX_UID`). Its cwd, `HOME` and `TMPDIR` sit in a private directory, and its environment is rebuilt from a small allowlist, so it cannot read `MCP_API_KEY`, GitHub/Render tokens or `MONGODB_URI`.
-- **Restriction levels:** `COMMAND_RESTRICTION_LEVEL` and `NETWORK_RESTRICTION_LEVEL` (`low`, `medium`, `high`) add best-effort guards against dangerous commands and private/internal addresses. They are guardrails, not a firewall: enforce real egress control at the container or network layer.
-- **Where it runs:** the sandbox only starts when the server can isolate it. On Render it needs the Docker image (runs as root, drops to the sandbox user) and `ENABLE_SANDBOX=true`. Otherwise the tools are reported as disabled by the server.
+- **Global variables** (`/settings/env`): Injected by default into every sandbox across all of your keys.
+- **Per-key variables** (`/api/settings?key=<id>&section=env`): Scoped strictly to that specific API key, overriding any global variable with the same name.
+- **Encryption & safety:** Stored encrypted at rest using AES-256-GCM + HKDF-SHA-512 (`KEY_ENCRYPTION_SECRET`), validated as POSIX names, blocked from overwriting reserved system variables, and injected live without requiring an MCP reconnect.
 
-## Files, uploads and Sandbox Store
+---
 
-- **Sandbox Store** (`sandbox_store`): `share` uploads a sandbox file to MongoDB GridFS and returns a private, expiring download URL; `download` fetches an HTTP(S) URL into the sandbox (private/internal addresses are refused unless `ALLOW_PRIVATE_DOWNLOADS=true`); `list` and `delete` manage entries. Files expire after `FILE_TTL_HOURS` unless made permanent in the dashboard.
-- **Web upload** (`/upload`): a user opens a short-lived upload session (`UPLOAD_SESSION_MINUTES`) and drops files; they appear in the sandbox under `upload/`. Limits: `UPLOAD_MAX_FILES`, `UPLOAD_MAX_FILE_MB`, `UPLOAD_MAX_TOTAL_MB`. Files are kept for `UPLOAD_FILE_RETENTION_MINUTES` after the session ends.
-- **File browser** (`/store`): rename, change privacy, make permanent, download, delete.
+## Files, Uploads & Sandbox Store
 
-## Multi-user model and quotas
+- **Web Uploads (`/upload`):** Concurrent 2 MiB chunked uploads with non-blocking GridFS persistence drop files directly into `upload/` inside the sandbox (and auto-symlink `upload/` into cloned repositories).
+- **Sandbox Store (`sandbox_store`):** Share sandbox artifacts via private, expiring MongoDB GridFS links (default 72h, or permanent with `never: true`), download external HTTP(S) assets into the sandbox, inspect images inline via native MCP image blocks, and manage files from `/store`.
 
-- **Owner** (`OWNER_EMAIL`): full limits, can manage workspace settings.
-- **Other users** (any Google account, unless `MULTI_USER=false` or restricted by `ALLOWED_EMAILS`): isolated workspace with 50 MB storage and roughly one tenth of the owner's compute, memory and process limits.
-- **Per-key settings:** each API key can override tool toggles and provider credentials; keys inherit workspace settings otherwise.
-- **Account deletion** starts a 30-day grace period; signing in again cancels it, after which a background job purges keys, files and the workspace.
+---
 
-## Security
+## Security & Multi-User Isolation
 
-- **Startup validation (production):** the server refuses to boot unless `PUBLIC_BASE_URL` is a credential-free HTTPS origin, `MCP_API_KEY`, `SESSION_SECRET`, `AUDIT_HASH_SECRET` and `KEY_ENCRYPTION_SECRET` are each at least 32 bytes, non-placeholder and different from one another, and MongoDB is configured.
-- **Encryption at rest:** provider credentials use AES-256-GCM keyed from `KEY_ENCRYPTION_SECRET`.
-- **Secret redaction:** known secrets (env values, per-request tokens, passwords inside connection strings) are scrubbed from every tool result.
-- **Audit log:** security events are stored with IPs pseudonymized by HMAC-SHA256 using `AUDIT_HASH_SECRET`.
-- **Transport hardening:** `checkOrigin` against `ALLOWED_ORIGINS`, per-minute rate limiting (`RATE_LIMIT_PER_MIN`), session cap (`MAX_SESSIONS`), body size cap (`MAX_BODY_MB`), `no-store` on MCP responses, authentication before body parsing.
-- **OAuth:** PKCE S256, RS256-signed tokens (set `RSA_PRIVATE_KEY`/`RSA_PUBLIC_KEY` to keep them stable across restarts), per-client scopes, revocable authorizations.
+- **Fail-closed production boot (`src/securityControls.ts`):** Refuses to start in production unless `PUBLIC_BASE_URL` is HTTPS, MongoDB is configured, and `MCP_API_KEY`, `SESSION_SECRET`, `AUDIT_HASH_SECRET`, and `KEY_ENCRYPTION_SECRET` are independent, non-placeholder secrets of ≥ 32 bytes.
+- **Encryption at rest (`src/cryptoVault.ts`):** API credentials and sandbox environment variables are encrypted using AES-256-GCM with HKDF-SHA-512 key derivation and AAD binding; secrets are compared with `crypto.timingSafeEqual` and scrubbed from tool outputs.
+- **Web & transport hardening:** Site-wide `Content-Security-Policy` (with stricter route-level overrides on `/f/*` and `/oauth/authorize`), `HSTS`, `COOP`, `X-Frame-Options: DENY`, `Cache-Control: no-store` on private routes, `Sec-Fetch-Site` + same-origin CSRF protection across management routes, automated exploit-probe blocking, prototype-pollution filtering, strict OAuth `returnTo` validation, and IMDS cloud-metadata SSRF blocking.
+- **Quotas & lifecycle:** The `OWNER_EMAIL` receives full quotas and priority; additional users (when `MULTI_USER !== "false"`) receive isolated 50 MB workspaces with tighter process/memory limits. Account deletion uses a 30-day grace period with automatic purge.
+- **Audit trail:** Security mutations are logged to `security_audit` with HMAC-SHA-256 pseudonymized IPs and zero secret/body persistence.
 
-## Web dashboard and HTTP routes
+---
 
-| Page | Path |
-|---|---|
-| Home / sign-in | `/` , `/auth/*` , `/logout` |
-| API keys | `/api/keys` (and the keys UI) |
-| Settings, tool toggles, credentials | `/settings` |
-| Tool catalog and live execution | `/tools` |
-| File store | `/store` |
-| Web upload | `/upload` |
-| Usage stats | `/stats` |
-| Help, terms, privacy | `/help` , `/terms` , `/privacy` |
-| Health check | `/healthz` |
+## Web Dashboard
 
-JSON APIs back these pages: `/api/keys`, `/api/settings`, `/api/account/*`, `/settings/api/*`, `/store/api/*`, `/stats/api`.
+| Area | Route | Purpose |
+|---|---|---|
+| **Settings Hub** | `/settings` | Account, Resource quota, Credentials, Environment variables (`/settings/env`), Workspace defaults, Permissions & safety, AI & MCP, Git & GitHub, Tool permissions, Interface, and Appearance & alerts |
+| **API Keys & Key Settings** | `/api`, `/api/settings?key=<id>` | Create/revoke keys and configure per-key Overview, Identity, Credentials, Environment variables, Tool permissions, and Controls |
+| **Tool Catalog** | `/tools` | Browse and test available tools |
+| **Uploads & File Store** | `/upload`, `/store` | Chunked file uploads into the sandbox and GridFS file management |
+| **Analytics & Health** | `/stats`, `/healthz` | Usage telemetry and live memory/heap health diagnostics |
 
-## Email notifications
+Email notifications (new-IP sign-in, OAuth consent, account lifecycle) support **Gmail API over HTTPS** (`GMAIL_*`, recommended on hosts that block SMTP) or **SMTP** (`SMTP_*`).
 
-Krix emails the user on account creation, account deletion requests, sign-in from a new IP, and OAuth client authorization. Two transports:
-
-- **Gmail API over HTTPS** (`GMAIL_*` variables). Recommended on hosts that block outbound SMTP ports, such as free cloud tiers.
-- **SMTP via Nodemailer** (`SMTP_*` variables, or `SMTP_URL`).
-
-If neither is configured, Krix logs one notice and skips sending; nothing else is affected.
+---
 
 ## Configuration
 
-Copy [`.env.example`](.env.example) to `.env`. Every variable is documented in that file. Summary:
+Copy [`.env.example`](.env.example) to `.env`. Tool categories are toggled in Settings rather than environment flags; only `ENABLE_SANDBOX` and `ENABLE_FILE_SHARING` are host-level switches.
 
-| Group | Variables |
+| Group | Key Variables |
 |---|---|
-| Server | `PORT`, `NODE_ENV`, `PUBLIC_BASE_URL`, `TRUST_PROXY`, `ALLOWED_ORIGINS`, `KRIX_DATA_DIR` |
-| Secrets (required in prod) | `MCP_API_KEY`, `SESSION_SECRET`, `AUDIT_HASH_SECRET`, `KEY_ENCRYPTION_SECRET` |
-| Sign-in | `OWNER_EMAIL`, `ALLOWED_EMAILS`, `MULTI_USER`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-| OAuth | `RSA_PRIVATE_KEY`, `RSA_PUBLIC_KEY`, `KRIX_OAUTH_LOGO_URI` |
-| Database | `MONGODB_URI`, `MONGODB_DB` |
-| Providers | `GITHUB_PERSONAL_ACCESS_TOKEN`, `RENDER_API_KEY` |
-| Email | `GMAIL_*`, `SMTP_*`, `EMAIL_FROM` |
-| Sandbox | `ENABLE_SANDBOX`, `SANDBOX_REQUIRE_ISOLATION`, `SANDBOX_UID`, `SANDBOX_GID`, `SANDBOX_PER_USER_UID`, `SANDBOX_UID_BASE`, `SANDBOX_UID_RANGE`, `SANDBOX_MAX_TOTAL_MB`, `REPO_IDLE_MINUTES` |
-| Files and uploads | `ENABLE_FILE_SHARING`, `FILE_*`, `DOWNLOAD_MAX_MB`, `ALLOW_PRIVATE_DOWNLOADS`, `ENABLE_WEB_UPLOAD`, `UPLOAD_*` |
-| Hardening | `COMMAND_RESTRICTION_LEVEL`, `NETWORK_RESTRICTION_LEVEL`, `ALLOW_QUERY_API_KEY`, `RATE_LIMIT_PER_MIN`, `MAX_SESSIONS`, `MAX_BODY_MB`, `AUTH_CONTEXT_TTL_MS` |
+| **Server** | `PORT`, `NODE_ENV`, `PUBLIC_BASE_URL`, `TRUST_PROXY`, `ALLOWED_ORIGINS`, `KRIX_DATA_DIR` |
+| **Required Secrets (Prod)** | `MCP_API_KEY`, `SESSION_SECRET`, `AUDIT_HASH_SECRET`, `KEY_ENCRYPTION_SECRET` |
+| **Sign-In & OAuth** | `OWNER_EMAIL`, `ALLOWED_EMAILS`, `MULTI_USER`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RSA_PRIVATE_KEY`, `RSA_PUBLIC_KEY` |
+| **Database & Providers** | `MONGODB_URI`, `MONGODB_DB`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `RENDER_API_KEY` |
+| **Sandbox & Runtime** | `ENABLE_SANDBOX`, `SANDBOX_REQUIRE_ISOLATION`, `SANDBOX_UID`, `SANDBOX_PER_USER_UID`, `KRIX_RAM_LIMIT_MB`, `REPO_IDLE_MINUTES` |
+| **Files & Hardening** | `ENABLE_FILE_SHARING`, `FILE_TTL_HOURS`, `ENABLE_WEB_UPLOAD`, `COMMAND_RESTRICTION_LEVEL`, `NETWORK_RESTRICTION_LEVEL`, `RATE_LIMIT_PER_MIN` |
 
-Tool categories (Render, extended GitHub, code graph) are **not** switched by environment flags; use the Settings pages. The only deployment-level switches are `ENABLE_SANDBOX` and `ENABLE_FILE_SHARING`.
+---
 
-## Project layout
+## Project Layout
 
-```
+```text
 src/
-  index.ts            Express app, auth middleware, MCP session handling, HTTP routes
-  toolDefaults.ts     Single source of truth for default-on tools and resolveToolState
-  toolSchemas.ts      Shared tool schema helpers
-  githubTools.ts      GitHub tools (Octokit)
-  renderTools.ts      Render tools
-  sandboxTools.ts     Sandbox, local git and file tools
-  sandboxProc.ts      Child-process execution, isolation policy
-  sandboxIdentity.ts  Per-user uid allocation
-  codeGraphTools.ts   Code graph tools (wraps the cgc CLI) and web_search
-  fileShare.ts        Sandbox Store (GridFS), downloads
-  fileShareRegistry.ts  File metadata registry
-  uploadSessions.ts   Web upload sessions
-  mcpOAuth.ts         OAuth 2.1 server, dynamic client registration
-  googleAuth.ts       Google sign-in, sessions, account lifecycle
-  userSettings.ts     Per-user/per-key settings, credential encryption, quotas
-  security.ts         Redaction, command/network guards, session context
-  securityControls.ts Audit log, production config validation
-  emailService.ts     Gmail API / SMTP notifications
-  stats.ts            Usage statistics
-  rateLimit.ts        Rate limiting
-  website/            Server-rendered pages, components, design tokens, client scripts
-skills/               Agent skill (SKILL.md + 4 reference guides)
-test/                 node:test suites (tsx)
-scripts/run-tests.mjs Test runner with a throwaway data dir
-assets/               Logo and icons
-docs/                 Design notes (website revamp spec)
-Dockerfile            Production image with runtimes and the unprivileged sandbox user
+  index.ts                   Express 5 server, MCP sessions, auth & HTTP routes
+  runtimeOptimizer.ts        400 MB RAM governor, OOM defense, smart rerouting, compression
+  securityControls.ts        Production boot validation, smart CSP, CSRF, probe & pollution guards
+  cryptoVault.ts             AES-256-GCM + HKDF-SHA-512 encryption & timing-safe helpers
+  toolDefaults.ts            Single source of truth for tool availability (resolveToolState)
+  githubTools.ts             51 GitHub REST/search/edit tools (Octokit)
+  renderTools.ts             21 Render infrastructure & Postgres tools
+  sandboxTools.ts            Sandbox execution, local git, env injection & file tools
+  sandboxProc.ts             Unprivileged child spawning, ulimit & OOM-score tuning
+  sandboxCredentialProxy.ts  Zero-exposure GitHub CLI credential proxy
+  codeGraphTools.ts          Embedded TypeScript code-graph engine (30 tools)
+  mcpProtocolEnhancements.ts MCP resources, slash-command prompts & tool discovery
+  fileShare.ts               MongoDB GridFS Sandbox Store & asset downloads
+  uploadSessions.ts          Concurrent chunked web upload sessions
+  userSettings.ts            Multi-user settings, encrypted credentials & env vars
+  googleAuth.ts              Google OAuth sessions, API keys & account lifecycle
+  mcpOAuth.ts                OAuth 2.1 server, DCR & PKCE
+  website/                   Server-rendered UI, design tokens, SVG icons & client scripts
+skills/                      Agent skill (SKILL.md + 4 tool reference guides)
+test/                        node:test suites (tsx)
+Dockerfile                   Multi-runtime container tuned for low-RAM production hosts
 ```
 
-## Development and testing
+---
+
+## Development & Deployment
 
 ```bash
-npm run dev         # watch mode
-npm run typecheck   # tsc --noEmit
-npm run build       # compile to dist/
-npm test            # all suites in test/
-npm test -- test/tool_defaults.test.ts   # a single file
+npm run dev       # Watch mode
+npm run typecheck # TypeScript check
+npm run build     # Compile to dist/
+npm test          # Run test suites with isolated temporary KRIX_DATA_DIR
 ```
 
-`npm test` points `KRIX_DATA_DIR` at a temporary folder, so tests never touch your real `./data`. Suites cover tool toggles and defaults, OAuth and auth, per-user sandbox isolation, security isolation, uploads, email, stats and the website pages.
+### Docker & Render
 
-## Deployment
-
-**Docker (recommended).** The image installs the language runtimes, creates the unprivileged `sandbox` user (uid/gid 10001), runs under `tini`, and sets `SANDBOX_REQUIRE_ISOLATION=true`. It exposes port 3000 and has a `/healthz` healthcheck.
+The `Dockerfile` ships all supported language runtimes, configures the unprivileged `sandbox` user (`uid/gid 10001`), runs under `tini`, and pre-tunes Node's heap and thread pool (`NODE_OPTIONS="--max-old-space-size=240 --max-semi-space-size=8 --expose-gc"`, `UV_THREADPOOL_SIZE=2`, `MALLOC_ARENA_MAX=2`, `KRIX_RAM_LIMIT_MB=400`).
 
 ```bash
 docker build -t krix .
 docker run -d --name krix -p 3000:3000 --env-file .env krix
 ```
 
-**Render.** Deploy the Dockerfile as a web service, add the variables from `.env.example` in the dashboard, set `ENABLE_SANDBOX=true` for the isolated sandbox, and use the Gmail API transport for email since free tiers block SMTP. Set `PUBLIC_BASE_URL` to the service's HTTPS URL and `TRUST_PROXY=1`.
+On **Render**, deploy using the `Dockerfile`, configure secrets from `.env.example`, set `PUBLIC_BASE_URL`, `TRUST_PROXY=1`, `ENABLE_SANDBOX=true`, and use the Gmail API transport for email notifications.
 
-**VPS / bare metal.** `npm ci && npm run build && npm start` behind a TLS reverse proxy. Without Docker the sandbox will not start unless you provide equivalent isolation yourself.
+---
 
-The code graph tools additionally need the `cgc` CLI on the host; they stay unavailable without it.
+## Agent Skill
 
-## Agent skill
-
-[`skills/SKILL.md`](skills/SKILL.md) is a ready-to-use skill for AI agents. It routes the model to one of four references (GitHub, Render, Sandbox, Code Graph), explains the recommended edit-verify-ship workflow, and tells the model that tools can be disabled by the server owner, so it should rely on its actual tool list.
+[`skills/SKILL.md`](skills/SKILL.md) provides a structured skill for AI agents covering tool-group routing, availability discipline, edit-verify-ship workflows, sandbox environment variables, and safety guardrails, backed by four reference guides in [`skills/references/`](skills/references).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

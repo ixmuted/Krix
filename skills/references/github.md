@@ -1,6 +1,6 @@
 # GitHub Tools Reference
 
-Covers all GitHub tools in Krix: **Part 1** is the core agentic set (17 tools) and **Part 2** is the extended GitHub MCP set (issues, PRs, reviews, releases, teams, admin, Copilot).
+Complete reference for all **51 GitHub tools** in Krix: **Part 1** covers the 17 default-on core agentic tools and **Part 2** covers the 34 opt-in extended tools (issues, sub-issues, PR reads/updates/merges, line-level reviews, releases, teams, secret scanning, and Copilot assignment).
 
 > **Availability:** Not every tool listed here is always on. The server owner (or the key's settings) can switch tools off, and tools that need a credential stay off until one is configured. If a tool is not in your tool list, it is disabled: do not call it, and tell the user which setting enables it.
 

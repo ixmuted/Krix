@@ -36,13 +36,13 @@ Sandbox tools are **on by default**, but the server owner can forbid the whole c
 
 ---
 
-## 📥 Files the user uploaded from the web page
+## User Uploads (`/upload`)
 
-The user can drop files into the sandbox from the server's `/upload` page (Google authenticated or API key). They appear in the sandbox root under `upload/<filename>`. When the repository is cloned, `upload/` is automatically symlinked into the repository work directory, and active uploaded files are reported directly in `sandbox_status.uploads`. When the user says they uploaded something, look in `upload/` (for example `sandbox_file` with `path: "upload/filename"` or `/upload/filename`, or `sandbox_exec` with `ls -la upload/`). Upload sessions are non-destructive: ending the session leaves files intact in the sandbox for active use until the automated background retention sweeper cleans them up.
+Users can upload files via `/upload` using concurrent 2 MiB chunked transfers (Google sign-in or API key). They appear in the sandbox root under `upload/<filename>`. When the repository is cloned, `upload/` is automatically symlinked into the repository work directory, and active uploaded files are reported directly in `sandbox_status.uploads`. When the user says they uploaded something, look in `upload/` (for example `sandbox_file` with `path: "upload/filename"` or `/upload/filename`, or `sandbox_exec` with `ls -la upload/`). Upload sessions are non-destructive: ending the session leaves files intact in the sandbox for active use until the automated background retention sweeper cleans them up.
 
 ---
 
-## ⚠️ Key Clarification: `sandbox_file` vs `sandbox_store`
+## `sandbox_file` vs. `sandbox_store`
 
 To prevent any confusion between similarly named tools:
 
@@ -56,14 +56,19 @@ To prevent any confusion between similarly named tools:
 
 ---
 
-## 🌐 Network Capabilities & Security Guardrails
+## Environment Variables, Network & Memory Guardrails
 
-The execution sandbox **has active outbound network connectivity**. It can install packages from official package registries (`npm`, `pip`), fetch remote files via HTTP/HTTPS, and clone Git repositories.
+### User Environment Variables (Global & Per-Key)
 
-Outbound access is governed by security restriction levels:
+Users can store encrypted environment variables in **Settings → Environment variables** (`/settings/env`, global across all keys by default) or **API Key Settings → Environment** (scoped only to that key, overriding global values of the same name). Every sandbox command injects these variables live — reference them directly by name (`$VAR_NAME`, `process.env.VAR_NAME`, `os.environ["VAR_NAME"]`) without reconnecting. Never print secret variable values back to chat.
 
-- **Private & Internal IP Blocking**: Access to internal network metadata endpoints (AWS/GCP metadata), localhost (`127.0.0.1`), and RFC 1918 private subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) is blocked to protect host infrastructure.
-- **Protocol Guarding**: Non-HTTP protocols (`gopher://`, `dict://`, `file://`) are blocked under medium and high restriction levels.
+### Network & Security Guardrails
+
+The execution sandbox **has active outbound network connectivity** for package registries (`npm`, `pip`), HTTP(S) asset downloads, and Git operations, subject to security guardrails:
+
+- **Private & Metadata Blocking:** Cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`, `169.254.170.2`, `fd00:ec2::254`), localhost, and RFC 1918 private subnets are blocked.
+- **Secret Scrubbing & `gh` Proxy:** Server-only secrets are scrubbed from child environments, and `gh` CLI can run through Krix's zero-exposure credential proxy so raw GitHub PATs stay out of child shells.
+- **Memory & OOM Guardrails:** Sandboxes run under a 400 MB container memory governor with Linux OOM child-sacrifice scoring, low-RAM child toolchain flags (`npm`, `pip`, `git`, `make`, `grep`), and smart command rerouting. Avoid unbounded parallel builds (`make -j`), headless browsers, or massive in-memory allocations; run targeted tests instead.
 
 ---
 

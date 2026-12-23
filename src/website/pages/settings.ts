@@ -2176,6 +2176,7 @@ export function renderSettingsPage(params: {
     hub: "Settings",
     account: "Settings · Account",
     credentials: "Settings · Credentials",
+    env: "Settings · Environment variables",
     security: "Settings · Permissions & safety",
     workspace: "Settings · Workspace defaults",
     agent: "Settings · AI & MCP",

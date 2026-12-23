@@ -1754,6 +1754,7 @@ export function renderApiKeySettingsPage(params: {
     hub: keyName,
     identity: `${keyName} · Identity`,
     credentials: `${keyName} · Credentials`,
+    env: `${keyName} · Environment`,
     tools: `${keyName} · Tools`,
     controls: `${keyName} · Controls`,
   };

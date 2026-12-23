@@ -1090,6 +1090,9 @@ export async function syncKeySettingsToMongo(
     else delete persisted.customGitHubTokenEncrypted;
     if (renderEncrypted) persisted.customRenderTokenEncrypted = renderEncrypted;
     else delete persisted.customRenderTokenEncrypted;
+    const envVarsEncrypted = encryptEnvVars(settings.envVars);
+    if (envVarsEncrypted) persisted.envVarsEncrypted = envVarsEncrypted;
+    else delete persisted.envVarsEncrypted;
     const col = db.collection("key_settings");
     await col.updateOne(
       { keyId: settings.keyId },
@@ -1527,11 +1530,11 @@ export function upsertKeyEnvVar(
   if (val.length > MAX_ENV_VALUE_CHARS) {
     return { ok: false, error: `Value is too large (max ${MAX_ENV_VALUE_CHARS} characters).` };
   }
-  if (/[ ]/.test(val)) {
+  if (/\x00/.test(val)) {
     return { ok: false, error: "Value cannot contain null bytes." };
   }
 
-  const settings = getKeySettings(keyId, email);
+  const settings = getKeySettings(keyId);
   const list: SandboxEnvVar[] = Array.isArray(settings.envVars) ? [...settings.envVars] : [];
   const idx = list.findIndex((v) => v.name === check.name);
   if (idx === -1 && list.length >= MAX_ENV_VARS_PER_SCOPE) {
@@ -1565,7 +1568,7 @@ export function deleteKeyEnvVar(
 ): { ok: boolean; error?: string; vars?: SandboxEnvVar[] } {
   const name = String(rawName || "").trim();
   if (!name) return { ok: false, error: "Variable name is required." };
-  const settings = getKeySettings(keyId, email);
+  const settings = getKeySettings(keyId);
   const list: SandboxEnvVar[] = Array.isArray(settings.envVars) ? settings.envVars : [];
   const next = list.filter((v) => v.name !== name);
   settings.envVars = next;
@@ -1589,7 +1592,7 @@ export function getResolvedSandboxEnvVars(
   const normEmail = String(email || "").trim().toLowerCase();
   const wsKeyId =
     normEmail && normEmail !== "anonymous"
-      ? getWorkspaceKeyIdForEmail(normEmail)
+      ? (isOwnerEmail(normEmail) ? "primary-key" : `workspace:${normEmail}`)
       : keyId === "primary-key"
         ? "primary-key"
         : "";
