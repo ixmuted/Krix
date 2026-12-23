@@ -12,6 +12,8 @@ import { z } from "zod";
 import {
   formatOptimizedResponse,
   formatImageResponse,
+  formatAudioResponse,
+  formatResourceLinkResponse,
   formatError,
   getToolAnnotations,
   makeRegistrar,
@@ -1896,22 +1898,25 @@ export function registerFileTools(
               );
             }
 
+            if (isAudioMime(mime) && buffer.length <= 5 * 1024 * 1024) {
+              return formatAudioResponse(buffer, mime, {
+                name: filename,
+                sizeBytes: buffer.length,
+                format: "audio",
+              });
+            }
+
             if (isAudioMime(mime) || isVideoMime(mime)) {
-              return formatOptimizedResponse(
-                {
-                  name: filename,
-                  sizeBytes: buffer.length,
-                  contentType: mime,
-                  category: isVideoMime(mime) ? "video" : "audio",
-                  dataUri:
-                    buffer.length <= 5 * 1024 * 1024
-                      ? `data:${mime};base64,${buffer.toString("base64")}`
-                      : undefined,
-                  base64Sample: buffer.toString("base64").slice(0, 1000),
-                  note: "Multimedia file. Use action: share to generate a streaming or download link.",
-                },
-                4000,
-              );
+              const resourceUri = args.sandboxPath
+                ? `sandbox://files/${encodeURI(String(args.sandboxPath).replace(/^\/+/, ""))}`
+                : `sandbox://files/${encodeURI(filename)}`;
+              return formatResourceLinkResponse(resourceUri, filename, mime, {
+                name: filename,
+                sizeBytes: buffer.length,
+                contentType: mime,
+                category: isVideoMime(mime) ? "video" : "audio",
+                note: "Multimedia file linked as MCP resource_link. Use action: share for a browser download URL.",
+              });
             }
 
             if (mime === "application/pdf") {

@@ -620,9 +620,13 @@ export function renderApiKeysPage(params: {
         if (pendingActionKind === 'oauth') return executeOAuthRevoke();
         if (!pendingActionKeyId) return;
         const id = pendingActionKeyId;
+        const btn = document.getElementById('modalConfirmBtn');
+        if (btn && btn.disabled) return;
+        if (btn) { btn.disabled = true; btn.textContent = 'Deleting...'; }
         fetch('/api/keys/' + encodeURIComponent(id), { method: 'DELETE' })
-          .then(res => res.json()).then(data => {
-            if (data && data.ok !== false) {
+          .then(async res => ({ ok: res.ok, data: await res.json().catch(() => ({})) }))
+          .then(({ ok, data }) => {
+            if (ok && data && data.ok !== false && data.success !== false) {
               const row = document.getElementById('row-' + id);
               if (row) row.remove();
               closeConfirmModal();
@@ -631,9 +635,11 @@ export function renderApiKeysPage(params: {
               const badge = document.getElementById('keysCountBadge');
               if (badge) badge.textContent = remaining + ' active';
             } else {
-              showToast(data.error || 'Revocation failed', 'error');
+              if (btn) { btn.disabled = false; btn.textContent = 'Revoke Key'; }
+              showToast((data && data.error) || 'Revocation failed', 'error');
             }
           }).catch(err => {
+            if (btn) { btn.disabled = false; btn.textContent = 'Revoke Key'; }
             showToast('Network error: ' + err.message, 'error');
           });
       }

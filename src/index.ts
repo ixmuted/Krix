@@ -41,6 +41,26 @@ import {
   RENDER_LOGO_URL,
 } from "./icons.js";
 import { registerGitHubTools } from "./githubTools.js";
+import {
+  registerKrixResources,
+  registerKrixPrompts,
+  registerToolDiscovery,
+  parseMcpRequestPolicy,
+  inspectClassicPatScopes,
+} from "./mcpProtocolEnhancements.js";
+import {
+  registerPresignedUploadTools,
+  registerPresignedUploadRoutes,
+} from "./presignedUpload.js";
+import {
+  getUserAccount,
+  updateUserProfile,
+  linkUserGithubAccount,
+  unlinkUserGithubAccount,
+  updateSecurityPolicy,
+  updateWorkspaceConfig,
+  updateUserPreferences,
+} from "./userSettings.js";
 import { registerRenderTools } from "./renderTools.js";
 import { registerSandboxTools, destroySandbox, cleanupStaleWorkDirs } from "./sandboxTools.js";
 import {
@@ -131,6 +151,8 @@ import {
   sandboxRootForAuthKey,
   getToolCredentialRequirement,
   getMissingToolCredential,
+  PermissionLevel,
+  TOOL_PERMISSIONS,
 } from "./security.js";
 import { registerCodeGraphTools } from "./codeGraphTools.js";
 import {
@@ -709,7 +731,7 @@ function createMasterServer(
     {
       name: "krix",
       title: "Krix",
-      version: "1.1.0",
+      version: "2.0.0",
       description:
         "Remote GitHub discovery, Render management, and sandboxed execution.",
       websiteUrl: "https://github.com/ixmuted/Krix",
@@ -721,6 +743,9 @@ function createMasterServer(
           listChanged: true,
         },
         resources: {
+          listChanged: true,
+        },
+        prompts: {
           listChanged: true,
         },
       },
@@ -741,23 +766,81 @@ function createMasterServer(
   (server.server as any)._serverInfo.logoUrl = primaryLogoUrl;
   (server.server as any)._serverInfo.icons = serverInfoIcons;
 
-  const octokit = new Octokit({ auth: githubToken || "" });
+  const reqPolicy = parseMcpRequestPolicy(req, {
+    readOnly: Boolean(keySettings?.readOnlyMode),
+    lockdown: Boolean(keySettings?.lockdownMode),
+    sanitizeUntrusted: keySettings?.sanitizeUntrusted !== false,
+  });
+  const policyEmailPre = String(keySettings?.email || "").trim().toLowerCase();
+  const linkedUserAcc = policyEmailPre ? getUserAccount(policyEmailPre) : undefined;
+  const rawGhHost = (keySettings?.githubHost || process.env.GITHUB_HOST || "").trim();
+  const octokitBaseUrl =
+    rawGhHost && !/^(api\.)?github\.com$/i.test(rawGhHost.replace(/^https?:\/\//i, ""))
+      ? `https://${rawGhHost.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}/api/v3`
+      : undefined;
+  const octokit = new Octokit({
+    auth: githubToken || "",
+    ...(octokitBaseUrl ? { baseUrl: octokitBaseUrl } : {}),
+  });
 
   const registry: Record<string, any> = {};
   const categoryOf: Record<string, ToolCategory> = {};
 
-  registerGitHubTools(server, octokit, sessionId, registry);
+  registerGitHubTools(server, octokit, sessionId, registry, {
+    lockdown: reqPolicy.lockdown,
+    sanitizeUntrusted: reqPolicy.sanitizeUntrusted,
+  });
   tagCategory(registry, categoryOf, "github_admin");
 
   registerRenderTools(server, () => renderToken, registry, sessionId);
   tagCategory(registry, categoryOf, "render");
 
-  registerSandboxTools(server, sessionId, githubToken, registry);
+  registerSandboxTools(server, sessionId, githubToken, registry, {
+    alias:
+      keySettings?.githubAlias ||
+      linkedUserAcc?.linkedGithubAlias ||
+      linkedUserAcc?.linkedGithubUsername ||
+      keySettings?.keyId ||
+      "krix-user",
+    readOnly: reqPolicy.readOnly,
+    isolateToken: keySettings?.sandboxTokenIsolation !== false,
+    githubHost: rawGhHost || undefined,
+    workspaceConfig: {
+      ghCliProxyShim: keySettings?.ghCliProxyShim !== false,
+      defaultExecTimeoutSec: keySettings?.defaultExecTimeoutSec,
+      defaultPersistentShell: keySettings?.defaultPersistentShell,
+      gitAuthorName: keySettings?.gitAuthorName,
+      gitAuthorEmail: keySettings?.gitAuthorEmail,
+      defaultGitBranch: keySettings?.defaultGitBranch,
+      autoExcludeUploadFromGit: keySettings?.autoExcludeUploadFromGit,
+    },
+  });
   tagCategory(registry, categoryOf, "sandbox");
 
   const publicBase = baseUrl(req);
   registerFileTools(server, sessionId, registry, () => publicBase);
+  registerPresignedUploadTools(server, sessionId, registry, () => publicBase, {
+    ttlMinutes: keySettings?.presignedUrlTtlMin,
+    maxFiles: keySettings?.presignedUrlMaxFiles,
+  });
   tagCategory(registry, categoryOf, "files");
+
+  const userPrefs = keySettings?.preferences || {};
+  if (userPrefs.enableMcpResources !== false) {
+    registerKrixResources(server, octokit, sessionId, reqPolicy);
+  }
+  if (userPrefs.enableMcpPrompts !== false) {
+    registerKrixPrompts(server);
+  }
+  if (userPrefs.enableToolDiscovery !== false) {
+    registerToolDiscovery(
+      server,
+      sessionId,
+      registry,
+      () => statsTracker.getSummary("/tmp").toolsCatalog,
+    );
+  }
+  tagCategory(registry, categoryOf, "core");
 
   registerCodeGraphTools(server, sessionId, registry);
   tagCategory(registry, categoryOf, "codegraph");
@@ -801,7 +884,12 @@ function createMasterServer(
           catAllowed,
           policyWsKeyId,
         );
-        const shouldEnable = catAllowed && !missingCredential && policyEnabled;
+        const blockedByReadOnly =
+          reqPolicy.readOnly &&
+          TOOL_PERMISSIONS[name] &&
+          TOOL_PERMISSIONS[name] !== PermissionLevel.READ_ONLY;
+        const shouldEnable =
+          catAllowed && !missingCredential && policyEnabled && !blockedByReadOnly;
         if (shouldEnable) {
           if (!handle.enabled) handle.enable();
           setToolRegistrationEnabled(sessionId, name, true);
@@ -980,6 +1068,7 @@ app.get("/healthz", (_req, res) => {
 });
 
 registerFileRoutes(app);
+registerPresignedUploadRoutes(app);
 
 // Mount OAuth 2.1 discovery and authorization server router
 app.use(createMcpOAuthRouter());
@@ -2438,9 +2527,11 @@ app.delete("/api/keys/:id", async (req, res) => {
     res.status(403).json({ error: "Forbidden." });
     return;
   }
-  await revokeKeyInMongo(id);
   const closedSessions = closeSessionsForKey(id);
   const revoked = revokeDynamicKey(id);
+  revokeKeyInMongo(id).catch((err) =>
+    console.error("[mongo] revokeKeyInMongo error:", err?.message),
+  );
   statsTracker.removeKey(id);
   statsTracker.syncKnownKeys(
     listDynamicKeys(),
@@ -3426,7 +3517,22 @@ function userOwnsKey(email: string, keyId: string): boolean {
   return false;
 }
 
-app.get("/settings", async (req, res) => {
+const VALID_SETTINGS_SECTIONS = new Set([
+  "hub",
+  "account",
+  "credentials",
+  "security",
+  "workspace",
+  "agent",
+  "git",
+  "experience",
+  "tools",
+  "quota",
+  "appearance",
+]);
+app.get(["/settings", "/settings/:section"], async (req, res) => {
+  const rawSection = String(req.params.section || "hub").toLowerCase();
+  const settingsSection = (VALID_SETTINGS_SECTIONS.has(rawSection) ? rawSection : "hub") as any;
   await Promise.all([
     ensureMongoAuth().catch(() => {}),
     loadOAuthFromMongo().catch(() => {}),
@@ -3443,6 +3549,7 @@ app.get("/settings", async (req, res) => {
     res.send(
       renderSettingsPage({
         base,
+        section: settingsSection,
         isOwner: false,
         owner: null,
         keys: [],
@@ -3564,8 +3671,10 @@ app.get("/settings", async (req, res) => {
   res.send(
     renderSettingsPage({
       base,
+      section: settingsSection,
       isOwner,
       owner,
+      userAccount: getUserAccount(owner.email),
       keys,
       selectedKeyId,
       keySettings,
@@ -3592,6 +3701,174 @@ app.get("/settings", async (req, res) => {
       userQuota,
     }),
   );
+});
+
+app.post("/settings/api/account/profile", express.json(), async (req, res) => {
+  const owner = parseOwnerCookie(req);
+  if (!owner) {
+    res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
+    return;
+  }
+  const { displayName } = req.body || {};
+  if (typeof displayName !== "string" || !displayName.trim()) {
+    res.status(400).json({ ok: false, error: "Display name is required." });
+    return;
+  }
+  const updated = updateUserProfile(owner.email, { displayName: displayName.trim() });
+  res.json({ ok: true, displayName: updated.displayName });
+});
+
+app.post("/settings/api/account/github-link", express.json(), async (req, res) => {
+  const owner = parseOwnerCookie(req);
+  if (!owner) {
+    res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
+    return;
+  }
+  const { keyId, token, alias } = req.body || {};
+  const targetKeyId =
+    typeof keyId === "string" && keyId.trim()
+      ? keyId.trim()
+      : getWorkspaceKeyIdForEmail(owner.email);
+  const existingKs = getKeySettings(targetKeyId);
+  const effectiveToken =
+    typeof token === "string" && token.trim()
+      ? token.trim()
+      : existingKs.customGitHubToken || "";
+
+  if (!effectiveToken) {
+    res.status(400).json({ ok: false, error: "Provide a GitHub Personal Access Token to link." });
+    return;
+  }
+
+  let username = typeof alias === "string" && alias.trim() ? alias.trim() : "";
+  try {
+    const verifyClient = new Octokit({ auth: effectiveToken });
+    const me = await verifyClient.users.getAuthenticated();
+    if (me.data?.login) username = me.data.login;
+  } catch (err: any) {
+    res.status(400).json({
+      ok: false,
+      error: "GitHub token verification failed: " + (err?.message || "Invalid token"),
+    });
+    return;
+  }
+
+  const scopes = (await inspectClassicPatScopes(effectiveToken)) || [];
+  if (typeof token === "string" && token.trim()) {
+    updateKeyCredentials(targetKeyId, owner.email, effectiveToken);
+  }
+  updateSecurityPolicy(
+    targetKeyId,
+    { githubAlias: (typeof alias === "string" && alias.trim()) || username },
+    owner.email,
+  );
+  linkUserGithubAccount(owner.email, {
+    username,
+    alias: (typeof alias === "string" && alias.trim()) || username,
+    scopes,
+  });
+  res.json({ ok: true, username, scopes });
+});
+
+app.delete("/settings/api/account/github-link", express.json(), async (req, res) => {
+  const owner = parseOwnerCookie(req);
+  if (!owner) {
+    res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
+    return;
+  }
+  unlinkUserGithubAccount(owner.email);
+  res.json({ ok: true });
+});
+
+app.post("/settings/api/security-policy", express.json(), async (req, res) => {
+  const owner = parseOwnerCookie(req);
+  if (!owner) {
+    res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
+    return;
+  }
+  const {
+    keyId,
+    lockdownMode,
+    readOnlyMode,
+    sanitizeUntrusted,
+    sandboxTokenIsolation,
+    patScopeFiltering,
+    githubAlias,
+    githubHost,
+  } = req.body || {};
+  const targetKeyId =
+    typeof keyId === "string" && keyId.trim()
+      ? keyId.trim()
+      : getWorkspaceKeyIdForEmail(owner.email);
+  const updated = updateSecurityPolicy(
+    targetKeyId,
+    {
+      lockdownMode,
+      readOnlyMode,
+      sanitizeUntrusted,
+      sandboxTokenIsolation,
+      patScopeFiltering,
+      githubAlias,
+      githubHost,
+    },
+    owner.email,
+  );
+  res.json({ ok: true, settings: updated });
+});
+
+app.post("/settings/api/workspace-config", express.json(), async (req, res) => {
+  const owner = parseOwnerCookie(req);
+  if (!owner) {
+    res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
+    return;
+  }
+  const {
+    keyId,
+    ghCliProxyShim,
+    defaultExecTimeoutSec,
+    defaultPersistentShell,
+    gitAuthorName,
+    gitAuthorEmail,
+    defaultGitBranch,
+    presignedUrlTtlMin,
+    presignedUrlMaxFiles,
+    autoExcludeUploadFromGit,
+  } = req.body || {};
+  const targetKeyId =
+    typeof keyId === "string" && keyId.trim()
+      ? keyId.trim()
+      : getWorkspaceKeyIdForEmail(owner.email);
+  const updated = updateWorkspaceConfig(
+    targetKeyId,
+    {
+      ghCliProxyShim,
+      defaultExecTimeoutSec,
+      defaultPersistentShell,
+      gitAuthorName,
+      gitAuthorEmail,
+      defaultGitBranch,
+      presignedUrlTtlMin,
+      presignedUrlMaxFiles,
+      autoExcludeUploadFromGit,
+    },
+    owner.email,
+  );
+  res.json({ ok: true, settings: updated });
+});
+
+app.post("/settings/api/preferences", express.json(), async (req, res) => {
+  const owner = parseOwnerCookie(req);
+  if (!owner) {
+    res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
+    return;
+  }
+  const { keyId, ...patch } = req.body || {};
+  const targetKeyId =
+    typeof keyId === "string" && keyId.trim()
+      ? keyId.trim()
+      : getWorkspaceKeyIdForEmail(owner.email);
+  const updated = updateUserPreferences(targetKeyId, patch, owner.email);
+  res.json({ ok: true, preferences: updated.preferences || {} });
 });
 
 app.post("/settings/api/credentials", express.json(), async (req, res) => {
@@ -4665,7 +4942,9 @@ app.delete("/store/files/:id", async (req, res) => {
         fileShareRegistry.removeFile(sandboxFileId(k, targetName));
       }
     }
-    await fileShareRegistry.flushToMongo();
+    fileShareRegistry.flushToMongo().catch((err) =>
+      console.error("[mongo] flushToMongo error:", err?.message),
+    );
     res.json({ success: true, deleted: id });
   } else {
     res.status(404).json({ error: "File not found or not owned by caller." });
@@ -4785,7 +5064,9 @@ app.delete("/store/sandbox-file", async (req, res) => {
   }
   fs.unlinkSync(matchedPath);
   fileShareRegistry.removeFile(sbxId);
-  await fileShareRegistry.flushToMongo();
+  fileShareRegistry.flushToMongo().catch((err) =>
+    console.error("[mongo] flushToMongo error:", err?.message),
+  );
   res.json({ success: true, deleted: name });
 });
 

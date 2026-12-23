@@ -60,6 +60,24 @@ import {
   isMcpImageMime,
 } from "./fileShare.js";
 import { listUploadedFiles, UPLOAD_DIR } from "./uploadSessions.js";
+import {
+  ensureSandboxCredentialProxy,
+  getSandboxCredentialHandle,
+  ensureGhProxyShim,
+  removeGhProxyShim,
+} from "./sandboxCredentialProxy.js";
+
+export interface SandboxWorkspaceConfig {
+  ghCliProxyShim?: boolean;
+  defaultExecTimeoutSec?: number;
+  defaultPersistentShell?: boolean;
+  gitAuthorName?: string;
+  gitAuthorEmail?: string;
+  defaultGitBranch?: string;
+  autoExcludeUploadFromGit?: boolean;
+}
+
+const sessionWorkspaceConfigs = new Map<string, SandboxWorkspaceConfig>();
 
 interface ActiveProcess {
   pid: number;
@@ -215,6 +233,16 @@ async function sandboxRoot(sessionId: string): Promise<string> {
   assertSandboxAllowed();
   const dir = sandboxRootPath(sessionId);
   await ensureSandboxRoot(dir);
+  const proxyHandle = getSandboxCredentialHandle(sessionId);
+  const wsCfg = sessionWorkspaceConfigs.get(sessionId);
+  if (proxyHandle) {
+    proxyHandle.sandboxRoot = dir;
+    if (wsCfg?.ghCliProxyShim !== false) {
+      await ensureGhProxyShim(dir).catch(() => {});
+    } else {
+      await removeGhProxyShim(dir).catch(() => {});
+    }
+  }
   return dir;
 }
 
@@ -256,7 +284,10 @@ export async function resolveSandboxFile(
   return { root, abs };
 }
 
-async function ensureGitExcludeUpload(workDirectory: string): Promise<void> {
+async function ensureGitExcludeUpload(workDirectory: string, sessionId?: string): Promise<void> {
+  if (sessionId && sessionWorkspaceConfigs.get(sessionId)?.autoExcludeUploadFromGit === false) {
+    return;
+  }
   const gitInfoDir = path.join(workDirectory, ".git", "info");
   const excludeFile = path.join(gitInfoDir, "exclude");
   try {
@@ -310,6 +341,35 @@ async function ensureUploadSymlink(
 
 function envFor(sessionId: string, root: string): NodeJS.ProcessEnv {
   const base = buildSandboxEnv(root, getSessionContext(sessionId).env);
+  const wsCfg = sessionWorkspaceConfigs.get(sessionId);
+  if (wsCfg?.gitAuthorName) {
+    base.GIT_AUTHOR_NAME = wsCfg.gitAuthorName;
+    base.GIT_COMMITTER_NAME = wsCfg.gitAuthorName;
+  }
+  if (wsCfg?.gitAuthorEmail) {
+    base.GIT_AUTHOR_EMAIL = wsCfg.gitAuthorEmail;
+    base.GIT_COMMITTER_EMAIL = wsCfg.gitAuthorEmail;
+  }
+  if (wsCfg?.defaultGitBranch) {
+    base.KRIX_DEFAULT_BRANCH = wsCfg.defaultGitBranch;
+  }
+  const proxyHandle = getSandboxCredentialHandle(sessionId);
+  if (proxyHandle) {
+    // Zero-exposure mode: sandbox ONLY sees the user's friendly identity alias + opaque handle
+    base.KRIX_GITHUB_IDENTITY = proxyHandle.alias;
+    base.KRIX_GITHUB_HANDLE = proxyHandle.alias;
+    base.KRIX_CRED_PROXY_URL = proxyHandle.proxyBaseUrl;
+    base.GITHUB_API_URL = proxyHandle.proxyBaseUrl;
+    base.GH_TOKEN = proxyHandle.opaqueToken;
+    base.GH_PROMPT_DISABLED = "1";
+    base.GH_NO_UPDATE_NOTIFIER = "1";
+    if (wsCfg?.ghCliProxyShim !== false) {
+      const krixBin = path.join(root, ".home", ".krix-bin");
+      const curPath = base.PATH || "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+      base.PATH = `${krixBin}${path.delimiter}${curPath}`;
+    }
+    return base;
+  }
   const token = sessionGithubTokens.get(sessionId);
   if (token) {
     base.GH_TOKEN = token;
@@ -718,7 +778,27 @@ export function registerSandboxTools(
   sessionId: string,
   githubToken: string | undefined,
   registry: Record<string, any>,
+  proxyOptions?: {
+    alias?: string;
+    readOnly?: boolean;
+    isolateToken?: boolean;
+    githubHost?: string;
+    workspaceConfig?: SandboxWorkspaceConfig;
+  },
 ) {
+  if (proxyOptions?.workspaceConfig) {
+    sessionWorkspaceConfigs.set(sessionId, proxyOptions.workspaceConfig);
+  }
+  if (githubToken && proxyOptions?.isolateToken !== false) {
+    ensureSandboxCredentialProxy({
+      sessionId,
+      realToken: githubToken,
+      alias: proxyOptions?.alias,
+      readOnly: proxyOptions?.readOnly,
+      githubHost: proxyOptions?.githubHost,
+      sandboxRoot: sandboxRootPath(sessionId),
+    }).catch(() => {});
+  }
   const reg = makeRegistrar(server, registry, sessionId);
   const trimmedToken = githubToken?.trim();
   if (trimmedToken) {
@@ -737,7 +817,7 @@ export function registerSandboxTools(
         timeoutMs: z.number().int().positive().optional(),
         dir: z.string().optional(),
         background: z.boolean().optional().default(false),
-        persistent: z.boolean().optional().default(true),
+        persistent: z.boolean().optional(),
       },
       annotations: getToolAnnotations("sandbox_exec"),
     },
@@ -805,9 +885,18 @@ export function registerSandboxTools(
           });
         }
 
-        const timeoutMs = Math.min(args.timeoutMs || 30000, 120000);
+        const wsCfg = sessionWorkspaceConfigs.get(sessionId);
+        const defaultTimeoutMs = Math.min(
+          120000,
+          Math.max(10000, (wsCfg?.defaultExecTimeoutSec || 30) * 1000),
+        );
+        const timeoutMs = Math.min(args.timeoutMs || defaultTimeoutMs, 120000);
+        const usePersistent =
+          typeof args.persistent === "boolean"
+            ? args.persistent
+            : wsCfg?.defaultPersistentShell !== false;
 
-        if (args.persistent) {
+        if (usePersistent) {
           const cmd = args.dir
             ? `( cd -- ${shq(cwd)} && {\n${args.command}\n} )`
             : args.command;
@@ -1800,7 +1889,7 @@ export function registerSandboxTools(
           updateSessionContext(sessionId, { branch: args.branch });
         }
 
-        await ensureGitExcludeUpload(dir);
+        await ensureGitExcludeUpload(dir, sessionId);
         const skipUpload = await isSandboxUploadSymlink(root, dir);
         const addArgs = skipUpload
           ? ["add", "-A", "--", ".", `:!${UPLOAD_DIR}`]

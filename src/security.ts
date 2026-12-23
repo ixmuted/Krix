@@ -241,6 +241,51 @@ export const TOOL_PERMISSIONS: Record<string, PermissionLevel> = {
   sandbox_file: PermissionLevel.MUTATING,
 
   sandbox_store: PermissionLevel.MUTATING,
+  upload_files: PermissionLevel.MUTATING,
+  create_upload_url: PermissionLevel.MUTATING,
+  discover_tools: PermissionLevel.READ_ONLY,
+  actions_list: PermissionLevel.READ_ONLY,
+  actions_get: PermissionLevel.READ_ONLY,
+  actions_run_trigger: PermissionLevel.MUTATING,
+  get_job_logs: PermissionLevel.READ_ONLY,
+  list_code_scanning_alerts: PermissionLevel.READ_ONLY,
+  get_code_scanning_alert: PermissionLevel.READ_ONLY,
+  update_code_scanning_alert: PermissionLevel.MUTATING,
+  list_secret_scanning_alerts: PermissionLevel.READ_ONLY,
+  get_secret_scanning_alert: PermissionLevel.READ_ONLY,
+  update_secret_scanning_alert: PermissionLevel.MUTATING,
+  list_dependabot_alerts: PermissionLevel.READ_ONLY,
+  get_dependabot_alert: PermissionLevel.READ_ONLY,
+  update_dependabot_alert: PermissionLevel.MUTATING,
+  list_repository_security_advisories: PermissionLevel.READ_ONLY,
+  list_gists: PermissionLevel.READ_ONLY,
+  get_gist: PermissionLevel.READ_ONLY,
+  create_gist: PermissionLevel.MUTATING,
+  update_gist: PermissionLevel.MUTATING,
+  list_notifications: PermissionLevel.READ_ONLY,
+  get_notification_details: PermissionLevel.READ_ONLY,
+  dismiss_notification: PermissionLevel.MUTATING,
+  mark_all_notifications_read: PermissionLevel.MUTATING,
+  list_discussions: PermissionLevel.READ_ONLY,
+  get_discussion: PermissionLevel.READ_ONLY,
+  projects_list: PermissionLevel.READ_ONLY,
+  projects_get: PermissionLevel.READ_ONLY,
+  repository_ruleset_read: PermissionLevel.READ_ONLY,
+  custom_properties_read: PermissionLevel.READ_ONLY,
+  list_labels: PermissionLevel.READ_ONLY,
+  label_write: PermissionLevel.MUTATING,
+  get_file_blame: PermissionLevel.READ_ONLY,
+  list_starred_repositories: PermissionLevel.READ_ONLY,
+  star_repository: PermissionLevel.MUTATING,
+  unstar_repository: PermissionLevel.MUTATING,
+  search_orgs: PermissionLevel.READ_ONLY,
+  delete_repository: PermissionLevel.ADMIN,
+  request_pull_request_reviewers: PermissionLevel.MUTATING,
+  enable_pull_request_auto_merge: PermissionLevel.MUTATING,
+  resolve_review_thread: PermissionLevel.MUTATING,
+  update_issue_comment: PermissionLevel.MUTATING,
+  add_issue_reaction: PermissionLevel.MUTATING,
+  hide_issue_comment: PermissionLevel.MUTATING,
 
   list_issues: PermissionLevel.READ_ONLY,
   list_pull_requests: PermissionLevel.READ_ONLY,
@@ -324,7 +369,7 @@ export const TOOL_PERMISSIONS: Record<string, PermissionLevel> = {
   calculate_cyclomatic_complexity: PermissionLevel.READ_ONLY,
   find_most_complex_functions: PermissionLevel.READ_ONLY,
   list_indexed_repositories: PermissionLevel.READ_ONLY,
-  delete_repository: PermissionLevel.MUTATING,
+  delete_github_repository: PermissionLevel.MUTATING,
   visualize_graph_query: PermissionLevel.READ_ONLY,
   list_watched_paths: PermissionLevel.READ_ONLY,
   unwatch_directory: PermissionLevel.MUTATING,
@@ -504,6 +549,51 @@ export const TOOL_CATEGORY: Record<string, ToolCategory> = {
   sandbox_file: "sandbox",
 
   sandbox_store: "files",
+  upload_files: "files",
+  create_upload_url: "files",
+  discover_tools: "core",
+  actions_list: "github_admin",
+  actions_get: "github_admin",
+  actions_run_trigger: "github_admin",
+  get_job_logs: "github_admin",
+  list_code_scanning_alerts: "github_admin",
+  get_code_scanning_alert: "github_admin",
+  update_code_scanning_alert: "github_admin",
+  list_secret_scanning_alerts: "github_admin",
+  get_secret_scanning_alert: "github_admin",
+  update_secret_scanning_alert: "github_admin",
+  list_dependabot_alerts: "github_admin",
+  get_dependabot_alert: "github_admin",
+  update_dependabot_alert: "github_admin",
+  list_repository_security_advisories: "github_admin",
+  list_gists: "github_admin",
+  get_gist: "github_admin",
+  create_gist: "github_admin",
+  update_gist: "github_admin",
+  list_notifications: "github_admin",
+  get_notification_details: "github_admin",
+  dismiss_notification: "github_admin",
+  mark_all_notifications_read: "github_admin",
+  list_discussions: "github_issues_prs",
+  get_discussion: "github_issues_prs",
+  projects_list: "github_issues_prs",
+  projects_get: "github_issues_prs",
+  repository_ruleset_read: "github_admin",
+  custom_properties_read: "github_admin",
+  list_labels: "github_issues_prs",
+  label_write: "github_issues_prs",
+  get_file_blame: "github_admin",
+  list_starred_repositories: "github_admin",
+  star_repository: "github_admin",
+  unstar_repository: "github_admin",
+  search_orgs: "github_admin",
+  delete_github_repository: "github_admin",
+  request_pull_request_reviewers: "github_issues_prs",
+  enable_pull_request_auto_merge: "github_issues_prs",
+  resolve_review_thread: "github_issues_prs",
+  update_issue_comment: "github_issues_prs",
+  add_issue_reaction: "github_issues_prs",
+  hide_issue_comment: "github_issues_prs",
 
   // Code Graph Context Tools (29 Tools) & Web Search
   add_code_to_graph: "codegraph",
@@ -543,6 +633,7 @@ export const TOOL_CATEGORY: Record<string, ToolCategory> = {
 // exceptions below are local context/status helpers and remain usable without a PAT.
 const CORE_TOOLS_WITHOUT_GITHUB_CREDENTIAL = new Set([
   "sandbox_status",
+  "discover_tools",
 ]);
 const SANDBOX_TOOLS_WITH_GITHUB_REMOTE_ACCESS = new Set([
   "git_clone",
@@ -680,6 +771,47 @@ export function formatImageResponse(
 ) {
   const b64 = Buffer.isBuffer(data) ? data.toString("base64") : data;
   const blocks: any[] = [{ type: "image" as const, data: b64, mimeType }];
+  if (meta !== undefined) {
+    const text =
+      typeof meta === "string"
+        ? meta
+        : JSON.stringify(compressResponseData(meta, 3000));
+    blocks.unshift({ type: "text" as const, text: sanitizeOutput(text) });
+  }
+  return { content: blocks };
+}
+
+export function formatAudioResponse(
+  data: Buffer | string,
+  mimeType: string,
+  meta?: any,
+) {
+  const b64 = Buffer.isBuffer(data) ? data.toString("base64") : data;
+  const blocks: any[] = [{ type: "audio" as const, data: b64, mimeType }];
+  if (meta !== undefined) {
+    const text =
+      typeof meta === "string"
+        ? meta
+        : JSON.stringify(compressResponseData(meta, 3000));
+    blocks.unshift({ type: "text" as const, text: sanitizeOutput(text) });
+  }
+  return { content: blocks };
+}
+
+export function formatResourceLinkResponse(
+  uri: string,
+  name: string,
+  mimeType: string,
+  meta?: any,
+) {
+  const blocks: any[] = [
+    {
+      type: "resource_link" as const,
+      uri,
+      name,
+      mimeType,
+    },
+  ];
   if (meta !== undefined) {
     const text =
       typeof meta === "string"

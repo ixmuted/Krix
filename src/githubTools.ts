@@ -2,6 +2,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { McpServer } from '@modelcontextprotocol/server';
 import { Octokit } from '@octokit/rest';
+import { registerExtendedGitHubTools, type ExtendedGitHubOptions } from './githubToolsExtended.js';
 import { z } from 'zod';
 import {
   formatOptimizedResponse, formatImageResponse, formatError, getToolAnnotations, resolveInputString,
@@ -321,7 +322,7 @@ function getBestMatchFeedback(content: string, oldStr: string): string {
   return "Error: Target old_str sequence block not found in file. Check target file parameters and try again.";
 }
 
-export function registerGitHubTools(server: McpServer, octokit: Octokit, sessionId: string, registry: Record<string, any>) {
+export function registerGitHubTools(server: McpServer, octokit: Octokit, sessionId: string, registry: Record<string, any>, options: ExtendedGitHubOptions = {}) {
   const reg = makeRegistrar(server, registry, sessionId);
 
   reg('set_active_context', {
@@ -1380,4 +1381,7 @@ export function registerGitHubTools(server: McpServer, octokit: Octokit, session
       return formatOptimizedResponse(`PR #${pull_number} branch updated.`);
     } catch (err) { return handleGitHubError(err); }
   });
+
+  // Register extended opt-in GitHub tools (all OFF by default in toolDefaults.ts)
+  registerExtendedGitHubTools(server, octokit, sessionId, registry, options);
 }

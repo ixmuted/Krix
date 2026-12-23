@@ -2034,6 +2034,231 @@ export class StatsTracker {
           "Updates pull request title, description, state (open/closed), or target base.",
       },
       {
+        name: "upload_files",
+        category: "Sandbox",
+        description: "Batch-upload multiple text or binary files directly into Krix upload/ in one call.",
+      },
+      {
+        name: "create_upload_url",
+        category: "Sandbox",
+        description: "Mint a short-lived HMAC-SHA512 + RSA-2048 signed pre-signed POST upload URL.",
+      },
+      {
+        name: "discover_tools",
+        category: "GitHub",
+        description: "Search all Krix tools (enabled and opt-in disabled) by keyword or category.",
+      },
+      {
+        name: "actions_list",
+        category: "GitHub",
+        description: "List GitHub Actions workflows or recent runs (opt-in).",
+      },
+      {
+        name: "actions_get",
+        category: "GitHub",
+        description: "Inspect a GitHub Actions workflow run and its jobs (opt-in).",
+      },
+      {
+        name: "actions_run_trigger",
+        category: "GitHub",
+        description: "Dispatch, rerun, or cancel GitHub Actions workflows (opt-in).",
+      },
+      {
+        name: "get_job_logs",
+        category: "GitHub",
+        description: "Fetch tail logs for a GitHub Actions job (opt-in).",
+      },
+      {
+        name: "list_code_scanning_alerts",
+        category: "GitHub",
+        description: "List GitHub Code Scanning alerts (opt-in).",
+      },
+      {
+        name: "get_code_scanning_alert",
+        category: "GitHub",
+        description: "Inspect a specific Code Scanning alert (opt-in).",
+      },
+      {
+        name: "update_code_scanning_alert",
+        category: "GitHub",
+        description: "Dismiss or reopen a Code Scanning alert (opt-in).",
+      },
+      {
+        name: "list_secret_scanning_alerts",
+        category: "GitHub",
+        description: "List GitHub Secret Scanning alerts (opt-in).",
+      },
+      {
+        name: "get_secret_scanning_alert",
+        category: "GitHub",
+        description: "Inspect a Secret Scanning alert with secret redacted (opt-in).",
+      },
+      {
+        name: "update_secret_scanning_alert",
+        category: "GitHub",
+        description: "Resolve or reopen a Secret Scanning alert (opt-in).",
+      },
+      {
+        name: "list_dependabot_alerts",
+        category: "GitHub",
+        description: "List Dependabot vulnerability alerts (opt-in).",
+      },
+      {
+        name: "get_dependabot_alert",
+        category: "GitHub",
+        description: "Inspect a Dependabot alert (opt-in).",
+      },
+      {
+        name: "update_dependabot_alert",
+        category: "GitHub",
+        description: "Dismiss or reopen a Dependabot alert (opt-in).",
+      },
+      {
+        name: "list_repository_security_advisories",
+        category: "GitHub",
+        description: "List repository security advisories (opt-in).",
+      },
+      {
+        name: "list_gists",
+        category: "GitHub",
+        description: "List GitHub Gists (opt-in).",
+      },
+      {
+        name: "get_gist",
+        category: "GitHub",
+        description: "Read a GitHub Gist by ID (opt-in).",
+      },
+      {
+        name: "create_gist",
+        category: "GitHub",
+        description: "Create a new GitHub Gist (opt-in).",
+      },
+      {
+        name: "update_gist",
+        category: "GitHub",
+        description: "Update an existing GitHub Gist (opt-in).",
+      },
+      {
+        name: "list_notifications",
+        category: "GitHub",
+        description: "List GitHub notifications (opt-in).",
+      },
+      {
+        name: "get_notification_details",
+        category: "GitHub",
+        description: "Get details for a GitHub notification thread (opt-in).",
+      },
+      {
+        name: "dismiss_notification",
+        category: "GitHub",
+        description: "Mark a GitHub notification thread as read (opt-in).",
+      },
+      {
+        name: "mark_all_notifications_read",
+        category: "GitHub",
+        description: "Mark all GitHub notifications as read (opt-in).",
+      },
+      {
+        name: "list_discussions",
+        category: "GitHub",
+        description: "List GitHub Discussions in a repository (opt-in).",
+      },
+      {
+        name: "get_discussion",
+        category: "GitHub",
+        description: "Read a GitHub Discussion and its comments (opt-in).",
+      },
+      {
+        name: "projects_list",
+        category: "GitHub",
+        description: "List GitHub Projects v2 (opt-in).",
+      },
+      {
+        name: "projects_get",
+        category: "GitHub",
+        description: "Inspect a GitHub Project v2 and its items (opt-in).",
+      },
+      {
+        name: "repository_ruleset_read",
+        category: "GitHub",
+        description: "Inspect repository branch/tag rulesets (opt-in).",
+      },
+      {
+        name: "custom_properties_read",
+        category: "GitHub",
+        description: "Read repository custom properties (opt-in).",
+      },
+      {
+        name: "list_labels",
+        category: "GitHub",
+        description: "List repository labels (opt-in).",
+      },
+      {
+        name: "label_write",
+        category: "GitHub",
+        description: "Create, update, or delete repository labels (opt-in).",
+      },
+      {
+        name: "get_file_blame",
+        category: "GitHub",
+        description: "Line-by-line git blame history for a repository file (opt-in).",
+      },
+      {
+        name: "list_starred_repositories",
+        category: "GitHub",
+        description: "List repositories starred by the user (opt-in).",
+      },
+      {
+        name: "star_repository",
+        category: "GitHub",
+        description: "Star a GitHub repository (opt-in).",
+      },
+      {
+        name: "unstar_repository",
+        category: "GitHub",
+        description: "Unstar a GitHub repository (opt-in).",
+      },
+      {
+        name: "search_orgs",
+        category: "GitHub",
+        description: "Search GitHub organizations (opt-in).",
+      },
+      {
+        name: "delete_repository",
+        category: "GitHub",
+        description: "Destructively delete a GitHub repository (opt-in, confirmation required).",
+      },
+      {
+        name: "request_pull_request_reviewers",
+        category: "GitHub",
+        description: "Request individual or team reviewers on a PR (opt-in).",
+      },
+      {
+        name: "enable_pull_request_auto_merge",
+        category: "GitHub",
+        description: "Enable auto-merge on a pull request (opt-in).",
+      },
+      {
+        name: "resolve_review_thread",
+        category: "GitHub",
+        description: "Resolve or unresolve a PR review thread (opt-in).",
+      },
+      {
+        name: "update_issue_comment",
+        category: "GitHub",
+        description: "Update an existing issue or PR comment (opt-in).",
+      },
+      {
+        name: "add_issue_reaction",
+        category: "GitHub",
+        description: "Add an emoji reaction to an issue or comment (opt-in).",
+      },
+      {
+        name: "hide_issue_comment",
+        category: "GitHub",
+        description: "Minimize/hide an issue or PR comment (opt-in).",
+      },
+      {
         name: "update_pull_request_branch",
         category: "GitHub",
         description:

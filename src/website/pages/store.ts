@@ -604,24 +604,40 @@ export function renderStorePage(params: {
         const id = document.getElementById('deleteFileId')?.value;
         const name = document.getElementById('deleteFileName')?.value;
         const source = document.getElementById('deleteFileSource')?.value;
+        const btn = document.getElementById('confirmDeleteFileBtn');
+        if (btn && btn.disabled) return;
+        if (btn) { btn.disabled = true; btn.textContent = 'Deleting...'; }
 
         const endpoint = source === 'sandbox'
           ? '/store/sandbox-file?name=' + encodeURIComponent(name)
           : '/store/files/' + encodeURIComponent(id);
 
         fetch(endpoint, { method: 'DELETE' })
-          .then(res => res.json())
-          .then(data => {
-            if (data && data.success) {
-              if (window.showToast) window.showToast('File deleted successfully', 'success');
+          .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            return { ok: res.ok, data };
+          })
+          .then(({ ok, data }) => {
+            if (ok && data && data.success) {
+              // Remove matching row/card immediately without waiting for a full page reload
+              document.querySelectorAll('.store-file-row, .store-file-card, [data-file-id]').forEach(el => {
+                if (el.getAttribute('data-file-id') === id || el.getAttribute('data-file-name') === name) {
+                  el.remove();
+                }
+              });
               closeDeleteFileModal();
-              setTimeout(() => window.location.reload(), 500);
+              if (window.showToast) window.showToast('File deleted', 'success');
+              if (typeof applyStorePagination === 'function') applyStorePagination();
+              else window.location.reload();
             } else {
-              if (window.showToast) window.showToast(data.error || 'Failed to delete file', 'error');
+              if (window.showToast) window.showToast((data && data.error) || 'Failed to delete file', 'error');
             }
           })
           .catch(err => {
             if (window.showToast) window.showToast('Network error: ' + err.message, 'error');
+          })
+          .finally(() => {
+            if (btn) { btn.disabled = false; btn.textContent = 'Delete'; }
           });
       }
     </script>

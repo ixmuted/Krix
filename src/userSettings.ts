@@ -11,6 +11,7 @@ import {
 } from "./security.js";
 import { sendAccountFinallyDeletedEmail } from "./emailService.js";
 import { dataPath } from "./dataDir.js";
+import { encryptSecretAes256Gcm, decryptSecretEnvelope } from "./cryptoVault.js";
 
 export type UserRole = "owner" | "user";
 
@@ -25,6 +26,11 @@ export interface UserAccount {
   lastInactiveEmailAt?: number;
   scheduledDeletionAt?: number;
   deletionDeadline?: number;
+  displayName?: string;
+  linkedGithubUsername?: string;
+  linkedGithubAlias?: string;
+  linkedGithubScopes?: string[];
+  linkedGithubAt?: number;
 }
 
 export interface UserQuotaConfig {
@@ -47,6 +53,25 @@ export interface KeySettings {
   role: UserRole;
   customGitHubToken?: string;
   customRenderToken?: string;
+  githubAlias?: string;
+  githubHost?: string;
+  lockdownMode?: boolean;
+  readOnlyMode?: boolean;
+  sanitizeUntrusted?: boolean;
+  sandboxTokenIsolation?: boolean;
+  patScopeFiltering?: boolean;
+  /** Safe basic workspace defaults configurable from /settings/workspace */
+  ghCliProxyShim?: boolean;
+  defaultExecTimeoutSec?: number;
+  defaultPersistentShell?: boolean;
+  gitAuthorName?: string;
+  gitAuthorEmail?: string;
+  defaultGitBranch?: string;
+  presignedUrlTtlMin?: number;
+  presignedUrlMaxFiles?: number;
+  autoExcludeUploadFromGit?: boolean;
+  /** Friendly, non-destructive AI/MCP, Git/GitHub, and UI preferences */
+  preferences?: UserPreferences;
   sandboxId: string;
   enabledTools?: string[];
   disabledTools?: string[];
@@ -92,32 +117,12 @@ function settingsCipherKey(): Buffer {
 
 function encryptStoredSecret(secret?: string): string | undefined {
   if (!secret) return undefined;
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", settingsCipherKey(), iv);
-  const encrypted = Buffer.concat([
-    cipher.update(secret, "utf8"),
-    cipher.final(),
-  ]);
-  return `v1.${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${encrypted.toString("base64url")}`;
+  return encryptSecretAes256Gcm(secret, "credentials");
 }
 
 function decryptStoredSecret(envelope?: string): string | undefined {
-  if (!envelope || !envelope.startsWith("v1.")) return undefined;
-  try {
-    const [, iv, tag, payload] = envelope.split(".");
-    const decipher = crypto.createDecipheriv(
-      "aes-256-gcm",
-      settingsCipherKey(),
-      Buffer.from(iv, "base64url"),
-    );
-    decipher.setAuthTag(Buffer.from(tag, "base64url"));
-    return Buffer.concat([
-      decipher.update(Buffer.from(payload, "base64url")),
-      decipher.final(),
-    ]).toString("utf8");
-  } catch {
-    return undefined;
-  }
+  if (!envelope) return undefined;
+  return decryptSecretEnvelope(envelope, "credentials");
 }
 
 /**
@@ -1177,3 +1182,230 @@ export function ensureSettingsFromMongo(): Promise<void> {
 
 // Background sync on startup
 ensureSettingsFromMongo().catch(() => {});
+
+
+export function getUserAccount(email: string): UserAccount | undefined {
+  return userAccountsMap.get(email.trim().toLowerCase());
+}
+
+export function updateUserProfile(
+  email: string,
+  updates: { displayName?: string },
+): UserAccount {
+  const user = getOrCreateUser(email);
+  if (typeof updates.displayName === "string") {
+    const trimmed = updates.displayName.trim().slice(0, 64);
+    user.displayName = trimmed || undefined;
+  }
+  user.updatedAt = Date.now();
+  saveSettingsToDisk();
+  syncUserToMongo(user).catch(() => {});
+  return user;
+}
+
+export function linkUserGithubAccount(
+  email: string,
+  info: { username: string; alias?: string; scopes?: string[] },
+): UserAccount {
+  const user = getOrCreateUser(email);
+  user.linkedGithubUsername = info.username.trim();
+  user.linkedGithubAlias = (info.alias || info.username).trim().slice(0, 40);
+  user.linkedGithubScopes = Array.isArray(info.scopes) ? info.scopes : [];
+  user.linkedGithubAt = Date.now();
+  user.updatedAt = Date.now();
+  saveSettingsToDisk();
+  syncUserToMongo(user).catch(() => {});
+  return user;
+}
+
+export function unlinkUserGithubAccount(email: string): UserAccount {
+  const user = getOrCreateUser(email);
+  user.linkedGithubUsername = undefined;
+  user.linkedGithubAlias = undefined;
+  user.linkedGithubScopes = undefined;
+  user.linkedGithubAt = undefined;
+  user.updatedAt = Date.now();
+  saveSettingsToDisk();
+  syncUserToMongo(user).catch(() => {});
+  return user;
+}
+
+export function updateSecurityPolicy(
+  keyId: string,
+  policy: {
+    lockdownMode?: boolean;
+    readOnlyMode?: boolean;
+    sanitizeUntrusted?: boolean;
+    sandboxTokenIsolation?: boolean;
+    patScopeFiltering?: boolean;
+    githubAlias?: string;
+    githubHost?: string;
+  },
+  ownerEmail?: string,
+): KeySettings {
+  const current = getKeySettings(keyId);
+  if (ownerEmail && (!current.email || current.email === "anonymous")) {
+    current.email = ownerEmail;
+  }
+  if (typeof policy.lockdownMode === "boolean")
+    current.lockdownMode = policy.lockdownMode;
+  if (typeof policy.readOnlyMode === "boolean")
+    current.readOnlyMode = policy.readOnlyMode;
+  if (typeof policy.sanitizeUntrusted === "boolean")
+    current.sanitizeUntrusted = policy.sanitizeUntrusted;
+  if (typeof policy.sandboxTokenIsolation === "boolean")
+    current.sandboxTokenIsolation = policy.sandboxTokenIsolation;
+  if (typeof policy.patScopeFiltering === "boolean")
+    current.patScopeFiltering = policy.patScopeFiltering;
+  if (typeof policy.githubAlias === "string")
+    current.githubAlias = policy.githubAlias.trim().slice(0, 40) || undefined;
+  if (typeof policy.githubHost === "string")
+    current.githubHost = policy.githubHost.trim().slice(0, 128) || undefined;
+  current.updatedAt = Date.now();
+  saveSettingsToDisk();
+  syncKeySettingsToMongo(current).catch(() => {});
+  return current;
+}
+
+export interface WorkspaceConfigPatch {
+  ghCliProxyShim?: boolean;
+  defaultExecTimeoutSec?: number;
+  defaultPersistentShell?: boolean;
+  gitAuthorName?: string;
+  gitAuthorEmail?: string;
+  defaultGitBranch?: string;
+  presignedUrlTtlMin?: number;
+  presignedUrlMaxFiles?: number;
+  autoExcludeUploadFromGit?: boolean;
+}
+
+export function updateWorkspaceConfig(
+  keyId: string,
+  patch: WorkspaceConfigPatch,
+  ownerEmail?: string,
+): KeySettings {
+  const current = getKeySettings(keyId);
+  if (ownerEmail && (!current.email || current.email === "anonymous")) {
+    current.email = ownerEmail;
+  }
+  if (typeof patch.ghCliProxyShim === "boolean") {
+    current.ghCliProxyShim = patch.ghCliProxyShim;
+  }
+  if (typeof patch.defaultExecTimeoutSec === "number" && Number.isFinite(patch.defaultExecTimeoutSec)) {
+    current.defaultExecTimeoutSec = Math.min(120, Math.max(10, Math.round(patch.defaultExecTimeoutSec)));
+  }
+  if (typeof patch.defaultPersistentShell === "boolean") {
+    current.defaultPersistentShell = patch.defaultPersistentShell;
+  }
+  if (typeof patch.gitAuthorName === "string") {
+    current.gitAuthorName = patch.gitAuthorName.trim().slice(0, 64) || undefined;
+  }
+  if (typeof patch.gitAuthorEmail === "string") {
+    const cleaned = patch.gitAuthorEmail.trim().slice(0, 120);
+    current.gitAuthorEmail = cleaned && cleaned.includes("@") ? cleaned : (cleaned === "" ? undefined : current.gitAuthorEmail);
+  }
+  if (typeof patch.defaultGitBranch === "string") {
+    const cleaned = patch.defaultGitBranch.trim().replace(/[^a-zA-Z0-9._\/-]/g, "").slice(0, 64);
+    current.defaultGitBranch = cleaned || undefined;
+  }
+  if (typeof patch.presignedUrlTtlMin === "number" && Number.isFinite(patch.presignedUrlTtlMin)) {
+    current.presignedUrlTtlMin = Math.min(60, Math.max(2, Math.round(patch.presignedUrlTtlMin)));
+  }
+  if (typeof patch.presignedUrlMaxFiles === "number" && Number.isFinite(patch.presignedUrlMaxFiles)) {
+    current.presignedUrlMaxFiles = Math.min(20, Math.max(1, Math.round(patch.presignedUrlMaxFiles)));
+  }
+  if (typeof patch.autoExcludeUploadFromGit === "boolean") {
+    current.autoExcludeUploadFromGit = patch.autoExcludeUploadFromGit;
+  }
+  current.updatedAt = Date.now();
+  saveSettingsToDisk();
+  syncKeySettingsToMongo(current).catch(() => {});
+  return current;
+}
+
+export interface UserPreferences {
+  // AI & MCP Preferences
+  mcpResponseFormat?: "compact" | "detailed" | "minimal";
+  enableMcpResources?: boolean;
+  enableMcpPrompts?: boolean;
+  enableToolDiscovery?: boolean;
+  maxToolOutputKb?: number;
+  includeToolMeta?: boolean;
+  inlineImagePreviews?: boolean;
+  // Git & GitHub Preferences
+  defaultPrDraft?: boolean;
+  commitStyle?: "conventional" | "concise" | "detailed";
+  githubPerPage?: number;
+  preferSquashMerge?: boolean;
+  autoDeleteBranchHint?: boolean;
+  showDotfiles?: boolean;
+  gitCloneDepth?: number;
+  // Interface & Productivity
+  defaultStoreView?: "table" | "grid";
+  uiPageSize?: number;
+  compactDensity?: boolean;
+  reducedMotion?: boolean;
+  toastDurationMs?: number;
+  keyboardShortcuts?: boolean;
+  autoCopyShareLinks?: boolean;
+  relativeTimestamps?: boolean;
+}
+
+export function updateUserPreferences(
+  keyId: string,
+  patch: Partial<UserPreferences>,
+  ownerEmail?: string,
+): KeySettings {
+  const current = getKeySettings(keyId);
+  if (ownerEmail && (!current.email || current.email === "anonymous")) {
+    current.email = ownerEmail;
+  }
+  const prefs: UserPreferences = { ...(current.preferences || {}) };
+
+  if (patch.mcpResponseFormat && ["compact", "detailed", "minimal"].includes(patch.mcpResponseFormat)) {
+    prefs.mcpResponseFormat = patch.mcpResponseFormat;
+  }
+  if (typeof patch.enableMcpResources === "boolean") prefs.enableMcpResources = patch.enableMcpResources;
+  if (typeof patch.enableMcpPrompts === "boolean") prefs.enableMcpPrompts = patch.enableMcpPrompts;
+  if (typeof patch.enableToolDiscovery === "boolean") prefs.enableToolDiscovery = patch.enableToolDiscovery;
+  if (typeof patch.maxToolOutputKb === "number" && Number.isFinite(patch.maxToolOutputKb)) {
+    prefs.maxToolOutputKb = Math.min(256, Math.max(16, Math.round(patch.maxToolOutputKb)));
+  }
+  if (typeof patch.includeToolMeta === "boolean") prefs.includeToolMeta = patch.includeToolMeta;
+  if (typeof patch.inlineImagePreviews === "boolean") prefs.inlineImagePreviews = patch.inlineImagePreviews;
+
+  if (typeof patch.defaultPrDraft === "boolean") prefs.defaultPrDraft = patch.defaultPrDraft;
+  if (patch.commitStyle && ["conventional", "concise", "detailed"].includes(patch.commitStyle)) {
+    prefs.commitStyle = patch.commitStyle;
+  }
+  if (typeof patch.githubPerPage === "number" && Number.isFinite(patch.githubPerPage)) {
+    prefs.githubPerPage = Math.min(100, Math.max(10, Math.round(patch.githubPerPage)));
+  }
+  if (typeof patch.preferSquashMerge === "boolean") prefs.preferSquashMerge = patch.preferSquashMerge;
+  if (typeof patch.autoDeleteBranchHint === "boolean") prefs.autoDeleteBranchHint = patch.autoDeleteBranchHint;
+  if (typeof patch.showDotfiles === "boolean") prefs.showDotfiles = patch.showDotfiles;
+  if (typeof patch.gitCloneDepth === "number" && Number.isFinite(patch.gitCloneDepth)) {
+    prefs.gitCloneDepth = Math.min(200, Math.max(0, Math.round(patch.gitCloneDepth)));
+  }
+
+  if (patch.defaultStoreView && ["table", "grid"].includes(patch.defaultStoreView)) {
+    prefs.defaultStoreView = patch.defaultStoreView;
+  }
+  if (typeof patch.uiPageSize === "number" && Number.isFinite(patch.uiPageSize)) {
+    prefs.uiPageSize = Math.min(100, Math.max(5, Math.round(patch.uiPageSize)));
+  }
+  if (typeof patch.compactDensity === "boolean") prefs.compactDensity = patch.compactDensity;
+  if (typeof patch.reducedMotion === "boolean") prefs.reducedMotion = patch.reducedMotion;
+  if (typeof patch.toastDurationMs === "number" && Number.isFinite(patch.toastDurationMs)) {
+    prefs.toastDurationMs = Math.min(10000, Math.max(1500, Math.round(patch.toastDurationMs)));
+  }
+  if (typeof patch.keyboardShortcuts === "boolean") prefs.keyboardShortcuts = patch.keyboardShortcuts;
+  if (typeof patch.autoCopyShareLinks === "boolean") prefs.autoCopyShareLinks = patch.autoCopyShareLinks;
+  if (typeof patch.relativeTimestamps === "boolean") prefs.relativeTimestamps = patch.relativeTimestamps;
+
+  current.preferences = prefs;
+  current.updatedAt = Date.now();
+  saveSettingsToDisk();
+  syncKeySettingsToMongo(current).catch(() => {});
+  return current;
+}

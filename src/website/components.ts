@@ -170,35 +170,46 @@ export function renderCustomDropdown(params: {
 
 export function renderCommandPaletteModal(): string {
   const views = [
-    { name: "Home", path: "/", icon: "home" },
-    { name: "Upload files", path: "/upload", icon: "upload" },
-    { name: "Files", path: "/store", icon: "files" },
-    { name: "Tools", path: "/tools", icon: "terminal" },
-    { name: "API keys", path: "/api", icon: "key" },
-    { name: "Usage", path: "/stats", icon: "activity" },
-    { name: "Settings", path: "/settings", icon: "settings" },
-    { name: "Help", path: "/help", icon: "help-circle" },
+    { name: "Home", path: "/", icon: "home", keywords: "dashboard overview start" },
+    { name: "Upload files", path: "/upload", icon: "upload", keywords: "sandbox upload drag drop permanent save" },
+    { name: "Files", path: "/store", icon: "files", keywords: "store downloads shares delete rename" },
+    { name: "Tools", path: "/tools", icon: "terminal", keywords: "mcp catalog github render sandbox" },
+    { name: "API keys", path: "/api", icon: "key", keywords: "tokens oauth clients revoke create" },
+    { name: "Usage", path: "/stats", icon: "activity", keywords: "analytics metrics calls chart" },
+    { name: "Settings", path: "/settings", icon: "settings", keywords: "preferences config hub" },
+    { name: "Settings · Account", path: "/settings/account", icon: "user", keywords: "profile display name link github sign out delete account" },
+    { name: "Settings · Credentials", path: "/settings/credentials", icon: "key", keywords: "github pat token render api key alias enterprise host" },
+    { name: "Settings · Security & Guardrails", path: "/settings/security", icon: "shield-check", keywords: "aes 256 rsa 2048 sha 512 vault token proxy isolation lockdown read only sanitize pat scopes lock" },
+    { name: "Settings · Workspace & Defaults", path: "/settings/workspace", icon: "terminal", keywords: "gh cli proxy shim timeout persistent shell git author email branch upload ttl presigned exclude" },
+    { name: "Settings · AI & MCP Preferences", path: "/settings/agent", icon: "sparkles", keywords: "mcp response format compact resources prompts discover tools truncation image previews metadata" },
+    { name: "Settings · Git & GitHub Preferences", path: "/settings/git", icon: "github", keywords: "pull request draft commit style conventional squash merge delete branch dotfiles clone depth page size" },
+    { name: "Settings · Interface & Productivity", path: "/settings/experience", icon: "layers", keywords: "store view table grid page size compact density reduced motion toast duration shortcuts auto copy timestamps" },
+    { name: "Settings · Tool Permissions", path: "/settings/tools", icon: "sliders", keywords: "enable disable opt in github actions gists reset defaults" },
+    { name: "Settings · Resource Quota", path: "/settings/quota", icon: "cpu", keywords: "storage limit buffer pids role tier" },
+    { name: "Settings · Appearance & Alerts", path: "/settings/appearance", icon: "sun", keywords: "theme dark light system browser notifications alerts" },
+    { name: "Help", path: "/help", icon: "help-circle", keywords: "docs guide faq troubleshooting" },
   ];
 
   return `
-    <div id="krixCommandPalette" class="krix-palette-overlay" role="dialog" aria-modal="true" aria-label="Jump to" onclick="if(event.target===this) window.toggleCommandPalette(false)">
+    <div id="krixCommandPalette" class="krix-palette-overlay" role="dialog" aria-modal="true" aria-label="Search pages and settings" onclick="if(event.target===this) window.toggleCommandPalette(false)">
       <div class="krix-palette-dialog">
         <div class="krix-palette-search">
           ${renderSvg("search", 18)}
-          <input type="text" class="krix-palette-input" placeholder="Jump to a page" autocomplete="off" oninput="filterPalette(this.value)">
+          <input type="text" class="krix-palette-input" placeholder="Search pages, settings, or features..." autocomplete="off" oninput="filterPalette(this.value)">
           <kbd>Esc</kbd>
         </div>
         <div class="krix-palette-results">
           ${views
             .map(
               (v) => `
-            <a href="${v.path}" class="krix-palette-item">
+            <a href="${v.path}" class="krix-palette-item" data-keywords="${escapeHtml(v.keywords)}">
               ${renderSvg(v.icon, 16)}
-              <span>${v.name}</span>
-              <span class="krix-palette-path">${v.path}</span>
+              <span>${escapeHtml(v.name)}</span>
+              <span class="krix-palette-path">${escapeHtml(v.path)}</span>
             </a>`,
             )
             .join("")}
+          <div id="krixPaletteEmpty" style="display:none; padding:22px 16px; text-align:center; font-size:13px; color:var(--text-muted);">No matching pages or settings</div>
         </div>
         <div class="krix-palette-footer">
           <span><kbd>${renderSvg("arrow-up", 11)}</kbd> <kbd>${renderSvg("arrow-down", 11)}</kbd> Move</span>
@@ -300,11 +311,21 @@ export function renderPageShell(options: PageShellOptions): string {
         var dark = m === 'dark' || (m === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
         if (localStorage.getItem('krix-sidebar') === 'collapsed') document.documentElement.classList.add('sb-collapsed');
+        if (localStorage.getItem('krix-compact') === 'true') document.documentElement.classList.add('krix-compact');
+        if (localStorage.getItem('krix-reduced-motion') === 'true') document.documentElement.classList.add('krix-reduced-motion');
       } catch (e) {}
     })();
   </script>
   <style ${nonceAttr}>
     ${getTokensCss()}
+    html.krix-compact .panel { padding: 14px 16px; }
+    html.krix-compact .row, html.krix-compact .settings-nav-tile { padding-top: 10px; padding-bottom: 10px; }
+    html.krix-reduced-motion *, html.krix-reduced-motion *::before, html.krix-reduced-motion *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   </style>
   ${options.headExtra || ""}
 </head>

@@ -45,7 +45,7 @@ export function getClientScripts(): string {
   var TOAST_CLOSE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
   window.showToast = function(message, variant, duration) {
     variant = variant || 'default';
-    duration = duration || 3400;
+    var savedToastMs = Number(localStorage.getItem('krix-toast-ms') || 0); duration = duration || (savedToastMs >= 1500 ? savedToastMs : 3400);
     var container = document.getElementById('krixToastContainer');
     if (!container) {
       container = document.createElement('div');
@@ -185,15 +185,22 @@ export function getClientScripts(): string {
   // ----- Jump-to palette -----
   window.filterPalette = function(query) {
     var items = document.querySelectorAll('.krix-palette-item');
-    var q = String(query || '').toLowerCase().trim();
+    var terms = String(query || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
     var first = null;
+    var visibleCount = 0;
     for (var i = 0; i < items.length; i++) {
-      var match = items[i].textContent.toLowerCase().indexOf(q) !== -1;
+      var hay = (items[i].textContent + ' ' + (items[i].getAttribute('data-keywords') || '')).toLowerCase();
+      var match = terms.every(function(t) { return hay.indexOf(t) !== -1; });
       items[i].style.display = match ? 'flex' : 'none';
       items[i].classList.remove('selected');
-      if (match && !first) first = items[i];
+      if (match) {
+        visibleCount++;
+        if (!first) first = items[i];
+      }
     }
     if (first) first.classList.add('selected');
+    var empty = document.getElementById('krixPaletteEmpty');
+    if (empty) empty.style.display = visibleCount === 0 ? 'block' : 'none';
   };
   window.toggleCommandPalette = function(show) {
     var palette = document.getElementById('krixCommandPalette');
@@ -243,7 +250,7 @@ export function getClientScripts(): string {
       e.preventDefault();
       if (paletteOpen) window.toggleCommandPalette(false);
       window.toggleNav();
-    } else if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping && !paletteOpen) {
+    } else if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping && !paletteOpen && localStorage.getItem('krix-shortcuts') !== 'false') {
       e.preventDefault();
       window.toggleCommandPalette(true);
     } else if (e.key === 'Escape') {
