@@ -166,8 +166,8 @@ export function renderStorePage(params: {
                                 onclick: `togglePermanent('${fId}', false)`,
                               }
                             : {
-                                label: "Permanent",
-                                icon: "shield",
+                                label: "Save",
+                                icon: "clock",
                                 onclick: `togglePermanent('${fId}', true)`,
                               },
                           {
