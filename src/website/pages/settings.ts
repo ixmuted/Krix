@@ -197,7 +197,7 @@ export function renderSettingsPage(params: {
       <label for="${inputId}" class="settings-field-label">${renderSvg(icon, 15)}<span>${label}</span></label>
       <div class="settings-secret-control">
         <input type="text" id="${inputId}" class="input mono" value="${escapeHtml(masked)}" data-secret="${escapeHtml(secret)}" data-masked="${escapeHtml(masked)}" data-editing="false" data-revealed="false" readonly tabindex="-1" placeholder="Not configured">
-        <button type="button" class="btn ghost icon" onclick="toggleSettingsSecret('${inputId}','reveal',this)" title="Show or hide ${short} token" aria-label="Show or hide ${short} token">${renderSvg("eye", 15)}</button>
+        <button type="button" class="btn ghost icon" data-reveal-for="${inputId}" onclick="toggleSettingsSecret('${inputId}','reveal',this)" title="Show ${short} token" aria-label="Show ${short} token" aria-pressed="false">${renderSvg("eye", 15)}</button>
         <button type="button" class="btn ghost icon" onclick="toggleSettingsSecret('${inputId}','edit')" title="Edit ${short} token" aria-label="Edit ${short} token">${renderSvg("edit", 15)}</button>
       </div>
     </div>`;
