@@ -864,7 +864,7 @@ export function renderSettingsPage(params: {
           <div class="env-kebab-wrap">
             <button type="button" class="krix-kebab-trigger" onclick="toggleEnvKebab(this, event)" aria-haspopup="menu" aria-expanded="false" aria-label="Variable actions">${renderSvg("more-vertical", 16)}</button>
             <div class="env-kebab-menu" role="menu" hidden>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleEnvRowReveal(this)">${renderSvg("eye", 15)}<span class="env-reveal-label">Show value</span></button>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleEnvRowReveal(this)"><span class="env-reveal-icon">${renderSvg("eye", 15)}</span><span class="env-reveal-label">Show value</span></button>
               <button type="button" class="krix-dropdown-item" role="menuitem" onclick="copyEnvRowValue(this)">${renderSvg("copy", 15)}<span>Copy value</span></button>
               <button type="button" class="krix-dropdown-item" role="menuitem" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}">${renderSvg("edit", 15)}<span>Edit</span></button>
               <div class="krix-dropdown-divider"></div>
@@ -890,28 +890,25 @@ export function renderSettingsPage(params: {
       <div class="env-editor-grid">
         <div class="field">
           <label for="envVarName">Key</label>
-          <input type="text" id="envVarName" class="input mono" placeholder="Enter Your Environment Variable" maxlength="64" autocomplete="off" spellcheck="false">
+          <input type="text" id="envVarName" class="input mono" placeholder="Enter Your Environment Variable" maxlength="64" autocomplete="off" spellcheck="false" oninput="syncGlobalEnvDirty()">
         </div>
         <div class="field">
           <label for="envVarValue">Value</label>
           <div class="settings-secret-control">
-            <input type="password" id="envVarValue" class="input mono" placeholder="Enter value" autocomplete="new-password">
-            <button type="button" class="btn ghost icon" onclick="toggleEnvInputMask()" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
+            <input type="password" id="envVarValue" class="input mono" placeholder="Enter value" autocomplete="new-password" oninput="syncGlobalEnvDirty()">
+            <button type="button" id="envVarMaskBtn" class="btn ghost icon" onclick="toggleEnvInputMask(this)" title="Show value" aria-label="Show value" aria-pressed="false">${renderSvg("eye", 15)}</button>
           </div>
         </div>
         <div class="field env-editor-full">
           <label for="envVarNote">Note <span style="color:var(--fg-3); font-weight:400;">(optional)</span></label>
-          <input type="text" id="envVarNote" class="input" placeholder="Short description for this variable" maxlength="80">
+          <input type="text" id="envVarNote" class="input" placeholder="Short description for this variable" maxlength="80" oninput="syncGlobalEnvDirty()">
         </div>
       </div>
 
-      <div class="env-editor-footer">
-        <label class="env-mask-toggle">
-          <span class="switch krix-switch"><input type="checkbox" id="envVarSecret" checked><span class="krix-slider"></span></span>
-          <span>Mask value</span>
-        </label>
-        <div class="env-editor-btns">
-          <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
+      <div id="envEditorActionsBar" class="settings-actions-bar" hidden aria-hidden="true">
+        <span class="settings-dirty-indicator"><span class="settings-dirty-dot"></span><span id="envDirtyLabel">Unsaved changes</span></span>
+        <div class="settings-actions-btns">
+          <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()">Cancel</button>
           <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Save variable</button>
         </div>
       </div>
