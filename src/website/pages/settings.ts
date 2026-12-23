@@ -2186,18 +2186,36 @@ export function renderSettingsPage(params: {
       function toggleSettingsSecret(id, mode, btn) {
         const el = document.getElementById(id);
         if (!el) return;
+        const revealBtn = btn || document.querySelector('[data-reveal-for="' + id + '"]');
         if (mode === 'reveal') {
           const revealed = el.dataset.revealed === 'true';
-          el.dataset.revealed = revealed ? 'false' : 'true';
-          if (el.dataset.editing !== 'true') {
-            el.value = revealed ? (el.dataset.masked || '') : (el.dataset.secret || '');
+          const nextRevealed = !revealed;
+          el.dataset.revealed = String(nextRevealed);
+          if (el.dataset.editing === 'true') {
+            el.type = nextRevealed ? 'text' : 'password';
+          } else {
+            el.type = 'text';
+            el.value = nextRevealed ? (el.dataset.secret || '') : (el.dataset.masked || '');
           }
-          if (btn) btn.setAttribute('aria-pressed', String(!revealed));
+          if (revealBtn) {
+            revealBtn.innerHTML = nextRevealed ? EYE_OFF_SVG : EYE_SVG;
+            revealBtn.setAttribute('aria-pressed', String(nextRevealed));
+            revealBtn.title = nextRevealed ? 'Hide token' : 'Show token';
+            revealBtn.setAttribute('aria-label', nextRevealed ? 'Hide token' : 'Show token');
+          }
         } else if (mode === 'edit') {
           el.dataset.editing = 'true';
+          el.dataset.revealed = 'true';
+          el.type = 'text';
           el.readOnly = false;
           el.removeAttribute('tabindex');
           el.value = el.dataset.secret || '';
+          if (revealBtn) {
+            revealBtn.innerHTML = EYE_OFF_SVG;
+            revealBtn.setAttribute('aria-pressed', 'true');
+            revealBtn.title = 'Hide token';
+            revealBtn.setAttribute('aria-label', 'Hide token');
+          }
           el.focus();
           setBarVisible('credentialsTokenActions', true);
         }
@@ -2209,9 +2227,17 @@ export function renderSettingsPage(params: {
           if (!el) return;
           el.dataset.editing = 'false';
           el.dataset.revealed = 'false';
+          el.type = 'text';
           el.readOnly = true;
           el.tabIndex = -1;
           el.value = el.dataset.masked || '';
+          const revealBtn = document.querySelector('[data-reveal-for="' + id + '"]');
+          if (revealBtn) {
+            revealBtn.innerHTML = EYE_SVG;
+            revealBtn.setAttribute('aria-pressed', 'false');
+            revealBtn.title = 'Show token';
+            revealBtn.setAttribute('aria-label', 'Show token');
+          }
         });
         setBarVisible('credentialsTokenActions', false);
       }
