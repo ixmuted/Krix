@@ -745,6 +745,8 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
         var activeWorkers = 0;
         var queuedBytes = 0;
         var activeSpeeds = new Map();
+        var inFlightSignatures = new Set();
+        function fileSig(f) { return [f.name || '', f.size || 0, f.lastModified || 0].join('::'); }
 
         var CANCEL_X_SVG = ${JSON.stringify(renderSvg("x", 14))};
         var RETRY_SVG = ${JSON.stringify(renderSvg("refresh", 13))};
@@ -1221,6 +1223,8 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
 
         function cancelJob(job) {
           job.cancelled = true;
+          job.inFlight = false;
+          if (job.sig) inFlightSignatures.delete(job.sig);
           activeSpeeds.delete(job);
           job.activeXhrs.forEach(function (x) { try { x.abort(); } catch (e) {} });
           job.activeXhrs = [];
@@ -1309,6 +1313,8 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
             });
             if (errBox) errBox.textContent = e.message || 'Upload failed';
           } finally {
+            job.inFlight = false;
+            if (job.sig) inFlightSignatures.delete(job.sig);
             activeSpeeds.delete(job);
             job.activeXhrs = [];
             queuedBytes = Math.max(0, queuedBytes - file.size);
@@ -1330,6 +1336,9 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
         }
 
         function enqueueJob(job) {
+          if (job.inFlight) return;
+          job.inFlight = true;
+          if (job.sig) inFlightSignatures.add(job.sig);
           queuedBytes += job.file.size;
           setRowState(job.row, {
             state: '',
@@ -1358,19 +1367,32 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
           }
           if (errBox) errBox.textContent = '';
           var keep = Boolean(permSaveEl && permSaveEl.checked);
+          var added = 0;
+          var skipped = 0;
+          var firstAddedName = '';
           files.forEach(function (file) {
+            var sig = fileSig(file);
+            if (inFlightSignatures.has(sig)) {
+              skipped += 1;
+              return;
+            }
+            if (!firstAddedName) firstAddedName = file.name;
             var job = {
               file: file,
+              sig: sig,
               keep: keep,
               row: makeRow(file.name, file.size, file),
               cancelled: false,
+              inFlight: false,
               uploadId: null,
               activeXhrs: []
             };
             enqueueJob(job);
+            added += 1;
           });
-          if (files.length === 1) toast('Added "' + files[0].name + '" to upload queue', 'info', 2000);
-          else toast('Added ' + files.length + ' files to upload queue', 'info', 2200);
+          if (added === 1) toast('Added "' + firstAddedName + '" to upload queue', 'info', 2000);
+          else if (added > 1) toast('Added ' + added + ' files to upload queue', 'info', 2200);
+          if (skipped > 0) toast(skipped === 1 ? 'Skipped duplicate file already uploading' : ('Skipped ' + skipped + ' duplicate files already uploading'), 'info', 2200);
         }
 
         drop.addEventListener('click', function () { picker.click(); });
@@ -1386,6 +1408,7 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
         });
         drop.addEventListener('drop', function (e) {
           e.preventDefault();
+          e.stopPropagation();
           drop.classList.remove('dragover');
           handleFiles(e.dataTransfer && e.dataTransfer.files);
         });
