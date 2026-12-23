@@ -659,9 +659,19 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
         });
 
         var cancel = document.getElementById('modalCancelBtn');
-        if (cancel) cancel.addEventListener('click', function () {
-          var m = document.getElementById('confirmModal');
-          if (m) { m.hidden = true; m.style.display = 'none'; }
+        if (cancel) cancel.addEventListener('click', closeConfirmModal);
+        var confirmBtn = document.getElementById('modalConfirmBtn');
+        if (confirmBtn) confirmBtn.addEventListener('click', function () {
+          var fn = pendingConfirmAction;
+          closeConfirmModal();
+          if (typeof fn === 'function') fn();
+        });
+        var modalBackdrop = document.getElementById('confirmModal');
+        if (modalBackdrop) modalBackdrop.addEventListener('click', function (e) {
+          if (e.target === modalBackdrop) closeConfirmModal();
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && modalBackdrop && !modalBackdrop.hidden) closeConfirmModal();
         });
 
         // Show files already in the upload folder (opens a session; failure is not fatal).
