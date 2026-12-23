@@ -991,7 +991,7 @@ export function renderSettingsPage(params: {
   const content = `
     <style>
       .settings-shell {
-        max-width: 780px;
+        max-width: 100%;
         margin: 0 auto;
         width: 100%;
       }
