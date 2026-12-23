@@ -235,11 +235,54 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
           row.meta.textContent = text;
           if (typeof pct === 'number') row.fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
         }
+        var CANCEL_X_SVG = ${JSON.stringify(renderSvg("x", 14))};
+        var RETRY_SVG = ${JSON.stringify(renderSvg("refresh", 13))};
+        var pendingConfirmAction = null;
+
+        function closeConfirmModal() {
+          var m = document.getElementById('confirmModal');
+          if (m) { m.hidden = true; m.style.display = 'none'; }
+          pendingConfirmAction = null;
+        }
+        function openConfirmModal(title, desc, confirmLabel, onConfirm) {
+          var m = document.getElementById('confirmModal');
+          var t = document.getElementById('modalTitle');
+          var d = document.getElementById('modalDesc');
+          var c = document.getElementById('modalConfirmBtn');
+          if (!m) { if (onConfirm) onConfirm(); return; }
+          if (t) t.textContent = title || 'Confirm action';
+          if (d) d.textContent = desc || '';
+          if (c) c.textContent = confirmLabel || 'Confirm';
+          pendingConfirmAction = onConfirm || null;
+          m.hidden = false;
+          m.style.display = 'flex';
+        }
         function setRowAction(row, label, onClick) {
           if (!row.act) return;
-          if (!label) { row.act.style.display = 'none'; row.act.onclick = null; return; }
-          row.act.textContent = label;
-          row.act.style.display = 'inline-block';
+          if (!label) {
+            row.act.style.display = 'none';
+            row.act.onclick = null;
+            row.act.className = 'up-action-btn';
+            row.act.innerHTML = '';
+            return;
+          }
+          if (label === 'Cancel') {
+            row.act.className = 'up-action-btn icon-cancel';
+            row.act.innerHTML = CANCEL_X_SVG;
+            row.act.title = 'Cancel upload';
+            row.act.setAttribute('aria-label', 'Cancel upload');
+          } else if (label === 'Retry') {
+            row.act.className = 'up-action-btn retry';
+            row.act.innerHTML = RETRY_SVG + '<span>Retry</span>';
+            row.act.title = 'Retry upload';
+            row.act.setAttribute('aria-label', 'Retry upload');
+          } else {
+            row.act.className = 'up-action-btn';
+            row.act.textContent = label;
+            row.act.title = label;
+            row.act.setAttribute('aria-label', label);
+          }
+          row.act.style.display = 'inline-flex';
           row.act.onclick = onClick;
         }
 
