@@ -1087,6 +1087,11 @@ export async function syncKeySettingsToMongo(
       delete persisted.acceptGlobalEnables;
     if (!Array.isArray(settings.globalEnableBaseline))
       delete persisted.globalEnableBaseline;
+    if (!settings.githubAlias) delete persisted.githubAlias;
+    if (!settings.githubHost) delete persisted.githubHost;
+    if (!settings.gitAuthorName) delete persisted.gitAuthorName;
+    if (!settings.gitAuthorEmail) delete persisted.gitAuthorEmail;
+    if (!settings.defaultGitBranch) delete persisted.defaultGitBranch;
     const githubEncrypted = encryptStoredSecret(settings.customGitHubToken);
     const renderEncrypted = encryptStoredSecret(settings.customRenderToken);
     if (githubEncrypted) persisted.customGitHubTokenEncrypted = githubEncrypted;
@@ -1117,6 +1122,11 @@ export async function syncKeySettingsToMongo(
           ...(Array.isArray(settings.globalEnableBaseline)
             ? {}
             : { globalEnableBaseline: "" }),
+          ...(settings.githubAlias ? {} : { githubAlias: "" }),
+          ...(settings.githubHost ? {} : { githubHost: "" }),
+          ...(settings.gitAuthorName ? {} : { gitAuthorName: "" }),
+          ...(settings.gitAuthorEmail ? {} : { gitAuthorEmail: "" }),
+          ...(settings.defaultGitBranch ? {} : { defaultGitBranch: "" }),
         },
       },
       { upsert: true },
@@ -1157,6 +1167,11 @@ export async function loadSettingsFromMongo(): Promise<void> {
               : [],
           scheduledDeletionAt: d.scheduledDeletionAt,
           deletionDeadline: d.deletionDeadline,
+          ...(typeof d.displayName === "string" && d.displayName.trim() ? { displayName: d.displayName.trim() } : {}),
+          ...(typeof d.linkedGithubUsername === "string" ? { linkedGithubUsername: d.linkedGithubUsername } : {}),
+          ...(typeof d.linkedGithubAlias === "string" ? { linkedGithubAlias: d.linkedGithubAlias } : {}),
+          ...(Array.isArray(d.linkedGithubScopes) ? { linkedGithubScopes: d.linkedGithubScopes.map(String) } : {}),
+          ...(typeof d.linkedGithubAt === "number" ? { linkedGithubAt: d.linkedGithubAt } : {}),
         });
       }
     }
@@ -1201,6 +1216,23 @@ export async function loadSettingsFromMongo(): Promise<void> {
           ...(Array.isArray(d.globalEnableBaseline)
             ? { globalEnableBaseline: d.globalEnableBaseline.map(String) }
             : {}),
+          ...(typeof d.githubAlias === "string" && d.githubAlias.trim() ? { githubAlias: d.githubAlias.trim() } : {}),
+          ...(typeof d.githubHost === "string" && d.githubHost.trim() ? { githubHost: d.githubHost.trim() } : {}),
+          ...(typeof d.lockdownMode === "boolean" ? { lockdownMode: d.lockdownMode } : {}),
+          ...(typeof d.readOnlyMode === "boolean" ? { readOnlyMode: d.readOnlyMode } : {}),
+          ...(typeof d.sanitizeUntrusted === "boolean" ? { sanitizeUntrusted: d.sanitizeUntrusted } : {}),
+          ...(typeof d.sandboxTokenIsolation === "boolean" ? { sandboxTokenIsolation: d.sandboxTokenIsolation } : {}),
+          ...(typeof d.patScopeFiltering === "boolean" ? { patScopeFiltering: d.patScopeFiltering } : {}),
+          ...(typeof d.ghCliProxyShim === "boolean" ? { ghCliProxyShim: d.ghCliProxyShim } : {}),
+          ...(typeof d.defaultExecTimeoutSec === "number" ? { defaultExecTimeoutSec: d.defaultExecTimeoutSec } : {}),
+          ...(typeof d.defaultPersistentShell === "boolean" ? { defaultPersistentShell: d.defaultPersistentShell } : {}),
+          ...(typeof d.gitAuthorName === "string" && d.gitAuthorName.trim() ? { gitAuthorName: d.gitAuthorName.trim() } : {}),
+          ...(typeof d.gitAuthorEmail === "string" && d.gitAuthorEmail.trim() ? { gitAuthorEmail: d.gitAuthorEmail.trim() } : {}),
+          ...(typeof d.defaultGitBranch === "string" && d.defaultGitBranch.trim() ? { defaultGitBranch: d.defaultGitBranch.trim() } : {}),
+          ...(typeof d.presignedUrlTtlMin === "number" ? { presignedUrlTtlMin: d.presignedUrlTtlMin } : {}),
+          ...(typeof d.presignedUrlMaxFiles === "number" ? { presignedUrlMaxFiles: d.presignedUrlMaxFiles } : {}),
+          ...(typeof d.autoExcludeUploadFromGit === "boolean" ? { autoExcludeUploadFromGit: d.autoExcludeUploadFromGit } : {}),
+          ...(d.preferences && typeof d.preferences === "object" ? { preferences: d.preferences } : {}),
           createdAt: d.createdAt || Date.now(),
           updatedAt: d.updatedAt || Date.now(),
         };
