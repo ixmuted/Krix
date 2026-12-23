@@ -154,8 +154,16 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
       .up-row.done .up-bar > span { background: #166534; }
       .up-row.error .up-bar > span { background: var(--error); }
       .up-row.error .up-meta { color: var(--error); }
-      .up-action-btn { background: transparent; border: 1px solid var(--border-subtle); color: var(--fg-3); border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer; line-height: 1.4; flex-shrink: 0; }
-      .up-action-btn:hover { color: var(--fg); border-color: var(--border); }
+      .up-action-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: transparent; border: 1px solid var(--border-subtle); color: var(--fg-3); border-radius: 6px; padding: 3px 9px; font-size: 12px; font-weight: 500; cursor: pointer; line-height: 1; flex-shrink: 0; transition: color .14s ease, border-color .14s ease, background .14s ease; }
+      .up-action-btn:hover { color: var(--fg); border-color: var(--border); background: var(--bg-surface-2); }
+      .up-action-btn.icon-cancel { width: 28px; height: 28px; padding: 0; border-radius: 7px; }
+      .up-action-btn.icon-cancel:hover { color: var(--error); border-color: rgba(239, 68, 68, .45); background: rgba(239, 68, 68, .1); }
+      #confirmModal .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+      #confirmModal .modal-actions .btn { min-width: 112px; justify-content: center; }
+      @media (max-width: 640px) {
+        #confirmModal .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        #confirmModal .modal-actions .btn { width: 100%; min-width: 0; }
+      }
     </style>
     <script ${nonceAttr}>
       (function () {
