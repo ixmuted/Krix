@@ -1321,6 +1321,9 @@ export function renderSettingsPage(params: {
       }
       .settings-secret-control { display: flex; align-items: center; gap: 6px; }
       .settings-secret-control .input { flex: 1; min-width: 0; }
+      .settings-secret-control .btn.icon { flex-shrink: 0; width: 38px; height: 38px; }
+      .env-reveal-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+      .settings-actions-btns .btn { min-width: 112px; justify-content: center; }
 
       /* Appearance theme cards */
       .settings-theme-grid {
