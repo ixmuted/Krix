@@ -6,8 +6,8 @@
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
-    "build": "tsc",
-    "start": "node dist/index.js",
+    "build": "NODE_OPTIONS=--max-old-space-size=320 tsc",
+    "start": "node --max-old-space-size=240 --max-semi-space-size=8 --expose-gc dist/index.js",
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs"

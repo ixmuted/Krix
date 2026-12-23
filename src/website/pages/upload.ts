@@ -154,6 +154,8 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
       .up-row.done .up-bar > span { background: #166534; }
       .up-row.error .up-bar > span { background: var(--error); }
       .up-row.error .up-meta { color: var(--error); }
+      .up-action-btn { background: transparent; border: 1px solid var(--border-subtle); color: var(--fg-3); border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer; line-height: 1.4; flex-shrink: 0; }
+      .up-action-btn:hover { color: var(--fg); border-color: var(--border); }
     </style>
     <script ${nonceAttr}>
       (function () {
@@ -168,21 +170,39 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
         var errBox = document.getElementById('upErr');
         var storeLink = document.getElementById('viewStoreLink');
         var token = null;
-        var uploading = false;
+        var sessionPromise = null;
         var count = 0;
         var bytes = 0;
+        var CHUNK_THRESHOLD = 2 * 1024 * 1024; // Files > 2 MiB use parallel chunked uploads
+        var CHUNK_SIZE = 2 * 1024 * 1024;
+        var MAX_CONCURRENT_FILES = 3;
+        var MAX_CONCURRENT_CHUNKS = 4;
+        var MAX_CHUNK_RETRIES = 3;
+        var queue = [];
+        var activeWorkers = 0;
+        var queuedBytes = 0;
 
-        function toast(msg, type) { if (window.showToast) window.showToast(msg, type); }
+        function toast(msg, type, dur) { if (window.showToast) window.showToast(msg, type, dur); }
         function fmt(n) {
           if (n < 1024) return n + ' B';
           if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
           return (n / 1048576).toFixed(1) + ' MB';
         }
+        function fmtSpeed(bytesPerSec) {
+          if (!bytesPerSec || !isFinite(bytesPerSec)) return '';
+          if (bytesPerSec >= 1048576) return (bytesPerSec / 1048576).toFixed(1) + ' MB/s';
+          return Math.round(bytesPerSec / 1024) + ' KB/s';
+        }
         function updateSummary() {
           var label = count + (count === 1 ? ' file' : ' files');
           var el;
           el = document.getElementById('valUploadCount'); if (el) el.textContent = label;
-          el = document.getElementById('valUploadSub'); if (el) el.textContent = fmt(bytes) + ' in sandbox';
+          el = document.getElementById('valUploadSub');
+          if (el) {
+            el.textContent = activeWorkers > 0
+              ? (fmt(bytes) + ' saved · ' + activeWorkers + ' uploading' + (queue.length ? ', ' + queue.length + ' queued' : ''))
+              : (fmt(bytes) + ' in sandbox');
+          }
           el = document.getElementById('filesCountBadge'); if (el) el.textContent = label;
           if (emptyMsg) emptyMsg.style.display = list.children.length ? 'none' : '';
           if (storeLink) storeLink.style.display = count ? 'inline-flex' : 'none';
@@ -193,26 +213,35 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
           li.className = 'up-row';
           var top = document.createElement('div'); top.className = 'up-row-top';
           var n = document.createElement('span'); n.className = 'up-name'; n.textContent = name; n.title = name;
-          var m = document.createElement('span'); m.className = 'up-meta'; m.textContent = fmt(size) + ' - waiting';
-          top.appendChild(n); top.appendChild(m);
+          var m = document.createElement('span'); m.className = 'up-meta'; m.textContent = fmt(size) + ' - queued';
+          var act = document.createElement('button'); act.type = 'button'; act.className = 'up-action-btn'; act.style.display = 'none';
+          top.appendChild(n); top.appendChild(m); top.appendChild(act);
           var bar = document.createElement('div'); bar.className = 'up-bar';
           var fill = document.createElement('span'); bar.appendChild(fill);
           li.appendChild(top); li.appendChild(bar);
           list.insertBefore(li, list.firstChild);
-          return { li: li, meta: m, fill: fill };
+          return { li: li, meta: m, fill: fill, act: act };
         }
         function setRow(row, state, text, pct) {
           row.li.className = 'up-row ' + state;
           row.meta.textContent = text;
-          if (typeof pct === 'number') row.fill.style.width = pct + '%';
+          if (typeof pct === 'number') row.fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        }
+        function setRowAction(row, label, onClick) {
+          if (!row.act) return;
+          if (!label) { row.act.style.display = 'none'; row.act.onclick = null; return; }
+          row.act.textContent = label;
+          row.act.style.display = 'inline-block';
+          row.act.onclick = onClick;
         }
 
         function setSessionUi(active) {
           var fld = document.getElementById('valSessionFolder');
           if (fld) fld.textContent = active ? 'upload/' : 'N/A';
         }
-        function openSession() {
-          return fetch('/upload/api/session', {
+        function openSession(forceRefresh) {
+          if (sessionPromise && !forceRefresh) return sessionPromise;
+          sessionPromise = fetch('/upload/api/session', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
@@ -229,21 +258,35 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
             });
           }).catch(function (err) {
             setSessionUi(false);
+            sessionPromise = null;
             throw err;
           });
+          return sessionPromise;
+        }
+        async function ensureToken(force) {
+          if (!token || force) await openSession(Boolean(force));
+          return token;
         }
 
-        function sendFile(file, row, keep) {
+        function sendFileSingle(file, job) {
           return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
+            job.activeXhrs.push(xhr);
+            var startAt = Date.now();
             xhr.open('POST', '/upload/api/files');
             xhr.setRequestHeader('x-upload-token', token);
             xhr.setRequestHeader('x-filename', encodeURIComponent(file.name));
-            xhr.setRequestHeader('x-permanent', keep ? 'true' : 'false');
+            xhr.setRequestHeader('x-permanent', job.keep ? 'true' : 'false');
             xhr.setRequestHeader('Content-Type', 'application/octet-stream');
             xhr.upload.onprogress = function (e) {
-              if (e.lengthComputable) setRow(row, '', fmt(file.size) + ' - ' + Math.round(e.loaded / e.total * 100) + '%', e.loaded / e.total * 100);
+              if (e.lengthComputable && !job.cancelled) {
+                var elapsed = Math.max(0.1, (Date.now() - startAt) / 1000);
+                var pct = Math.round(e.loaded / e.total * 100);
+                var spd = fmtSpeed(e.loaded / elapsed);
+                setRow(job.row, '', fmt(file.size) + ' · ' + pct + '%' + (spd ? ' · ' + spd : ''), pct);
+              }
             };
+            xhr.onabort = function () { reject(new Error('Cancelled')); };
             xhr.onerror = function () { reject(new Error('Network error')); };
             xhr.onload = function () {
               var data = {};
@@ -255,65 +298,243 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
           });
         }
 
-        async function uploadOne(file, row, keep) {
+        function sendChunk(uploadId, partIndex, blob, job, onProgress) {
+          return new Promise(function (resolve, reject) {
+            var xhr = new XMLHttpRequest();
+            job.activeXhrs.push(xhr);
+            xhr.open('PUT', '/upload/api/chunks/' + encodeURIComponent(uploadId) + '/' + partIndex);
+            xhr.setRequestHeader('x-upload-token', token);
+            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+            xhr.upload.onprogress = function (e) {
+              if (e.lengthComputable) onProgress(e.loaded);
+            };
+            xhr.onabort = function () { reject(Object.assign(new Error('Cancelled'), { cancelled: true })); };
+            xhr.onerror = function () { reject(new Error('Network error on chunk ' + (partIndex + 1))); };
+            xhr.onload = function () {
+              var data = {};
+              try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+              if (xhr.status >= 200 && xhr.status < 300) {
+                onProgress(blob.size);
+                resolve(data);
+              } else {
+                var err = new Error(data.error || ('Chunk ' + (partIndex + 1) + ' failed (HTTP ' + xhr.status + ')'));
+                err.status = xhr.status;
+                reject(err);
+              }
+            };
+            xhr.send(blob);
+          });
+        }
+
+        async function uploadFileChunked(file, job) {
+          var initRes = await fetch('/upload/api/chunks/init', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-upload-token': token },
+            body: JSON.stringify({ filename: file.name, size: file.size, permanent: job.keep })
+          });
+          var initData = await initRes.json().catch(function () { return {}; });
+          if (!initRes.ok) {
+            var err = new Error(initData.error || ('Chunk init failed (HTTP ' + initRes.status + ')'));
+            err.status = initRes.status;
+            throw err;
+          }
+
+          var uploadId = initData.uploadId;
+          var chunkSize = initData.chunkSize || CHUNK_SIZE;
+          var totalChunks = initData.totalChunks || Math.ceil(file.size / chunkSize);
+          job.uploadId = uploadId;
+
+          var loadedPerPart = new Array(totalChunks).fill(0);
+          var doneParts = 0;
+          var startAt = Date.now();
+          var nextIdx = 0;
+
+          function renderProgress() {
+            if (job.cancelled) return;
+            var totalLoaded = loadedPerPart.reduce(function (a, b) { return a + b; }, 0);
+            var elapsed = Math.max(0.1, (Date.now() - startAt) / 1000);
+            var pct = Math.min(99, Math.round(totalLoaded / file.size * 100));
+            var spd = fmtSpeed(totalLoaded / elapsed);
+            setRow(
+              job.row,
+              '',
+              fmt(file.size) + ' · ' + pct + '% · ' + doneParts + '/' + totalChunks + ' chunks' + (spd ? ' · ' + spd : ''),
+              pct
+            );
+          }
+
+          async function worker() {
+            while (nextIdx < totalChunks) {
+              if (job.cancelled) throw Object.assign(new Error('Cancelled'), { cancelled: true });
+              var idx = nextIdx++;
+              var start = idx * chunkSize;
+              var end = Math.min(file.size, start + chunkSize);
+              var blob = file.slice(start, end);
+              var attempt = 0;
+              while (true) {
+                if (job.cancelled) throw Object.assign(new Error('Cancelled'), { cancelled: true });
+                try {
+                  await sendChunk(uploadId, idx, blob, job, function (loaded) {
+                    loadedPerPart[idx] = loaded;
+                    renderProgress();
+                  });
+                  doneParts++;
+                  renderProgress();
+                  break;
+                } catch (e) {
+                  if (e && e.cancelled) throw e;
+                  if (e && e.status && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+                    throw e;
+                  }
+                  attempt++;
+                  if (attempt >= MAX_CHUNK_RETRIES) throw e;
+                  loadedPerPart[idx] = 0;
+                  await new Promise(function (r) { setTimeout(r, 350 * attempt); });
+                }
+              }
+            }
+          }
+
+          var workers = [];
+          var parallel = Math.min(MAX_CONCURRENT_CHUNKS, totalChunks);
+          for (var w = 0; w < parallel; w++) workers.push(worker());
+          await Promise.all(workers);
+
+          setRow(job.row, '', fmt(file.size) + ' · finalizing...', 99);
+          var compRes = await fetch('/upload/api/chunks/' + encodeURIComponent(uploadId) + '/complete', {
+            method: 'POST',
+            headers: { 'x-upload-token': token }
+          });
+          var compData = await compRes.json().catch(function () { return {}; });
+          if (!compRes.ok) {
+            var cerr = new Error(compData.error || ('Finalize failed (HTTP ' + compRes.status + ')'));
+            cerr.status = compRes.status;
+            throw cerr;
+          }
+          return compData;
+        }
+
+        function cancelJob(job) {
+          job.cancelled = true;
+          job.activeXhrs.forEach(function (x) { try { x.abort(); } catch (e) {} });
+          job.activeXhrs = [];
+          if (job.uploadId && token) {
+            fetch('/upload/api/chunks/' + encodeURIComponent(job.uploadId), {
+              method: 'DELETE',
+              headers: { 'x-upload-token': token }
+            }).catch(function () {});
+          }
+          setRow(job.row, 'error', 'Cancelled', 100);
+          setRowAction(job.row, 'Retry', function () {
+            job.cancelled = false;
+            job.uploadId = null;
+            enqueueJob(job);
+          });
+          updateSummary();
+        }
+
+        async function runJob(job) {
+          var file = job.file;
           if (file.size === 0) {
-            setRow(row, 'error', 'Empty file', 100);
+            setRow(job.row, 'error', 'Empty file', 100);
             toast('"' + file.name + '" is empty and cannot be uploaded.', 'error', 4200);
-            return false;
+            return;
           }
           if (file.size > MAX_FILE_BYTES) {
-            setRow(row, 'error', 'Exceeds ' + fmt(MAX_FILE_BYTES) + ' limit', 100);
-            toast('"' + file.name + '" exceeds the ' + fmt(MAX_FILE_BYTES) + ' per-file upload limit.', 'error', 4500);
-            return false;
+            setRow(job.row, 'error', 'Exceeds ' + fmt(MAX_FILE_BYTES) + ' limit', 100);
+            toast('"' + file.name + '" exceeds the ' + fmt(MAX_FILE_BYTES) + ' per-file limit.', 'error', 4500);
+            return;
           }
+
+          setRowAction(job.row, 'Cancel', function () { cancelJob(job); });
+          setRow(job.row, '', fmt(file.size) + ' · starting...', 1);
           try {
-            if (!token) await openSession();
-            var data;
-            try { data = await sendFile(file, row, keep); }
-            catch (e) {
-              if (e.status === 401) { await openSession(); data = await sendFile(file, row, keep); }
-              else throw e;
+            await ensureToken(false);
+            var useChunks = file.size > CHUNK_THRESHOLD;
+            try {
+              if (useChunks) await uploadFileChunked(file, job);
+              else await sendFileSingle(file, job);
+            } catch (e) {
+              if (job.cancelled) return;
+              if (e && e.status === 401) {
+                await ensureToken(true);
+                if (useChunks) await uploadFileChunked(file, job);
+                else await sendFileSingle(file, job);
+              } else {
+                throw e;
+              }
             }
-            setRow(row, 'done', fmt(file.size) + ' - uploaded' + (keep ? ' - kept' : ''), 100);
-            count += 1; bytes += file.size;
-            return true;
+            if (job.cancelled) return;
+            count += 1;
+            bytes += file.size;
+            setRow(job.row, 'done', fmt(file.size) + ' · uploaded' + (job.keep ? ' · kept' : ''), 100);
+            setRowAction(job.row, null);
           } catch (e) {
-            setRow(row, 'error', e.message || 'Upload failed', 100);
+            if (job.cancelled) return;
+            setRow(job.row, 'error', e.message || 'Upload failed', 100);
+            setRowAction(job.row, 'Retry', function () {
+              job.cancelled = false;
+              job.uploadId = null;
+              enqueueJob(job);
+            });
             if (errBox) errBox.textContent = e.message || 'Upload failed';
-            return false;
+          } finally {
+            job.activeXhrs = [];
+            queuedBytes = Math.max(0, queuedBytes - file.size);
           }
         }
 
-        async function handleFiles(fileList) {
+        function pumpQueue() {
+          while (activeWorkers < MAX_CONCURRENT_FILES && queue.length > 0) {
+            var nextJob = queue.shift();
+            if (!nextJob || nextJob.cancelled) continue;
+            activeWorkers++;
+            updateSummary();
+            runJob(nextJob).finally(function () {
+              activeWorkers--;
+              updateSummary();
+              pumpQueue();
+            });
+          }
+        }
+
+        function enqueueJob(job) {
+          queuedBytes += job.file.size;
+          setRow(job.row, '', fmt(job.file.size) + ' · queued', 0);
+          setRowAction(job.row, 'Cancel', function () { cancelJob(job); });
+          queue.push(job);
+          updateSummary();
+          pumpQueue();
+        }
+
+        function handleFiles(fileList) {
           var files = Array.prototype.slice.call(fileList || []);
           if (!files.length) return;
-          if (uploading) { toast('An upload is already in progress. Please wait for it to finish.', 'info'); return; }
           if (files.length > MAX_FILES) {
-            toast('Batch limit exceeded: you can upload up to ' + MAX_FILES + ' files at once (max ' + fmt(MAX_FILE_BYTES) + ' each, ' + fmt(MAX_TOTAL_BYTES) + ' per session).', 'error', 4800);
+            toast('Batch limit exceeded: you can add up to ' + MAX_FILES + ' files at once.', 'error', 4800);
             return;
           }
           var batchBytes = files.reduce(function (acc, f) { return acc + (f.size || 0); }, 0);
-          if (bytes + batchBytes > MAX_TOTAL_BYTES) {
-            toast('Session quota exceeded: total uploads in this session cannot exceed ' + fmt(MAX_TOTAL_BYTES) + '.', 'error', 4800);
+          if (bytes + queuedBytes + batchBytes > MAX_TOTAL_BYTES) {
+            toast('Session quota exceeded: total uploads cannot exceed ' + fmt(MAX_TOTAL_BYTES) + '.', 'error', 4800);
             return;
           }
           if (errBox) errBox.textContent = '';
-          uploading = true;
-          drop.style.opacity = '.7';
           var keepEl = document.getElementById('permSave');
           var keep = Boolean(keepEl && keepEl.checked);
-          var rows = files.map(function (f) { return makeRow(f.name, f.size); });
-          updateSummary();
-          var ok = 0;
-          for (var i = 0; i < files.length; i++) {
-            if (await uploadOne(files[i], rows[i], keep)) ok += 1;
-            updateSummary();
-          }
-          uploading = false;
-          drop.style.opacity = '';
-          if (ok === files.length) toast(ok + (ok === 1 ? ' file uploaded' : ' files uploaded'), 'success');
-          else if (ok > 0) toast(ok + ' of ' + files.length + ' files uploaded', 'info');
-          else toast('Upload failed', 'error');
+          files.forEach(function (file) {
+            var job = {
+              file: file,
+              keep: keep,
+              row: makeRow(file.name, file.size),
+              cancelled: false,
+              uploadId: null,
+              activeXhrs: []
+            };
+            enqueueJob(job);
+          });
+          if (files.length === 1) toast('Added "' + files[0].name + '" to upload queue', 'info', 2000);
+          else toast('Added ' + files.length + ' files to upload queue', 'info', 2200);
         }
 
         drop.addEventListener('click', function (e) {

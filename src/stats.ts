@@ -314,6 +314,11 @@ export class StatsTracker {
       this.mongoClient = new MongoClient(uri, {
         serverSelectionTimeoutMS: 5000,
         connectTimeoutMS: 5000,
+        socketTimeoutMS: 20000,
+        maxPoolSize: 4,
+        minPoolSize: 0,
+        maxIdleTimeMS: 30000,
+        compressors: ["zlib"],
         appName: "krix-stats",
       });
       await this.mongoClient.connect();

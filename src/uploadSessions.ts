@@ -121,6 +121,93 @@ interface RetentionEntry {
 const sessions = new Map<string, UploadSession>(); // key = sha256(token)
 const retentionTracker: RetentionEntry[] = [];
 
+const CHUNK_DIR = ".krix-chunks";
+const CHUNK_SIZE_BYTES = 2 * 1024 * 1024; // 2 MiB fixed chunks (optimal for custom receivers)
+const CHUNK_UPLOAD_TTL_MS = 30 * 60 * 1000;
+
+interface ChunkUploadState {
+  uploadId: string;
+  sessionHash: string;
+  root: string;
+  authKey: string;
+  wantedName: string;
+  totalSize: number;
+  chunkSize: number;
+  totalChunks: number;
+  permanent: boolean;
+  tempDir: string;
+  receivedParts: Map<number, number>; // partNumber -> bytes
+  createdAt: number;
+}
+
+const chunkUploads = new Map<string, ChunkUploadState>();
+
+function cleanupChunkUpload(uploadId: string): void {
+  const st = chunkUploads.get(uploadId);
+  if (!st) return;
+  chunkUploads.delete(uploadId);
+  try {
+    fs.rmSync(st.tempDir, { recursive: true, force: true });
+  } catch {}
+}
+
+function persistUploadedFileToMongoAsync(params: {
+  name: string;
+  authKey: string;
+  isPerm: boolean;
+  abs: string;
+  data?: Buffer;
+}): void {
+  if (
+    !(
+      process.env.MONGODB_URI ||
+      process.env.MONGO_URL ||
+      process.env.DATABASE_URL
+    )
+  ) {
+    return;
+  }
+  setImmediate(async () => {
+    try {
+      await ensureMongoAuth().catch(() => {});
+      const db = getMongoDb();
+      if (db) await fileShareRegistry.setMongoDb(db);
+      const buf = params.data ?? (await fs.promises.readFile(params.abs));
+      const expiresAt = params.isPerm
+        ? null
+        : new Date(Date.now() + uploadConfig.retentionMs);
+      const token = crypto.randomBytes(32).toString("base64url");
+      const tokenHash = sha256Hex(token);
+      const cType = contentTypeFor(params.name);
+      const meta = await getFileStore().put(
+        {
+          name: params.name,
+          contentType: cType,
+          ownerKey: params.authKey,
+          tokenHash,
+          expiresAt,
+          isPublic: false,
+        },
+        buf,
+      );
+      fileShareRegistry.ensureFileShare({
+        fileId: meta.id,
+        name: params.name,
+        source: "store",
+        contentType: cType,
+        ownerKey: params.authKey,
+        isPublic: false,
+      });
+      await fileShareRegistry.flushToMongo();
+    } catch (err: any) {
+      console.warn(
+        "[upload] MongoDB background persistence skipped:",
+        String(err?.message || err).slice(0, 200),
+      );
+    }
+  });
+}
+
 export async function sweepExpiredFiles(): Promise<number> {
   const now = Date.now();
   let count = 0;
@@ -141,6 +228,11 @@ export async function sweepExpiredFiles(): Promise<number> {
           /* file or sandbox may already be gone */
         }
       }
+    }
+  }
+  for (const [id, st] of chunkUploads.entries()) {
+    if (now - st.createdAt > CHUNK_UPLOAD_TTL_MS) {
+      cleanupChunkUpload(id);
     }
   }
   return count;
@@ -675,49 +767,14 @@ export function createUploadRouter(opts: UploadRouteOptions): Router {
           isPublic: false,
         });
 
-        // Also persist to MongoDB GridFS (when configured) so uploaded files survive Render container restarts
-        if (
-          process.env.MONGODB_URI ||
-          process.env.MONGO_URL ||
-          process.env.DATABASE_URL
-        ) {
-          try {
-            await ensureMongoAuth().catch(() => {});
-            const db = getMongoDb();
-            if (db) await fileShareRegistry.setMongoDb(db);
-            const expiresAt = isPerm
-              ? null
-              : new Date(Date.now() + uploadConfig.retentionMs);
-            const token = crypto.randomBytes(32).toString("base64url");
-            const tokenHash = sha256Hex(token);
-            const cType = contentTypeFor(name);
-            const meta = await getFileStore().put(
-              {
-                name,
-                contentType: cType,
-                ownerKey: s.authKey,
-                tokenHash,
-                expiresAt,
-                isPublic: false,
-              },
-              data,
-            );
-            fileShareRegistry.ensureFileShare({
-              fileId: meta.id,
-              name,
-              source: "store",
-              contentType: cType,
-              ownerKey: s.authKey,
-              isPublic: false,
-            });
-            await fileShareRegistry.flushToMongo();
-          } catch (err: any) {
-            console.warn(
-              "[upload] MongoDB persistence skipped:",
-              String(err?.message || err).slice(0, 200),
-            );
-          }
-        }
+        // Persist to MongoDB GridFS in the background so the upload finishes instantly
+        persistUploadedFileToMongoAsync({
+          name,
+          authKey: s.authKey,
+          isPerm,
+          abs,
+          data,
+        });
 
         // Schedule for automatic retention cleanup only if not permanent
         if (!isPerm) {
@@ -753,6 +810,251 @@ export function createUploadRouter(opts: UploadRouteOptions): Router {
       }
     },
   );
+
+  // ---- Chunked Parallel Multipart Upload Protocol ---------------------------------------------
+  // Enables fast parallel chunk uploads, chunk-level retries, and low-RAM stream assembly.
+
+  api.post(
+    "/chunks/init",
+    requireSession,
+    express.json({ limit: "8kb" }),
+    async (req: Request, res: Response) => {
+      const s = res.locals.session as UploadSession;
+      const hash = String(res.locals.hash || "");
+      const rawName = String(req.body?.filename || req.body?.name || "");
+      const totalSize = Number(req.body?.size);
+      const isPerm = Boolean(req.body?.permanent);
+
+      if (!rawName.trim()) {
+        json(res, 400, { error: "Filename is required." });
+        return;
+      }
+      if (!Number.isFinite(totalSize) || totalSize <= 0) {
+        json(res, 400, { error: "File size must be a positive number." });
+        return;
+      }
+      if (totalSize > uploadConfig.maxFileBytes) {
+        json(res, 413, {
+          error: `File exceeds the ${Math.round(uploadConfig.maxFileBytes / 1024 / 1024)}MB per-file limit.`,
+        });
+        return;
+      }
+      if (s.bytes + totalSize > uploadConfig.maxTotalBytes) {
+        json(res, 413, { error: "Session storage limit reached." });
+        return;
+      }
+      if (s.files.length >= uploadConfig.maxFiles) {
+        json(res, 413, {
+          error: `File count limit reached (${uploadConfig.maxFiles}).`,
+        });
+        return;
+      }
+
+      const wantedName = safeFileName(rawName);
+      const uploadId = crypto.randomBytes(16).toString("base64url");
+      const chunkSize = CHUNK_SIZE_BYTES;
+      const totalChunks = Math.max(1, Math.ceil(totalSize / chunkSize));
+      const tempDir = path.join(s.root, CHUNK_DIR, uploadId);
+
+      try {
+        await fs.promises.mkdir(tempDir, { recursive: true });
+      } catch (e: any) {
+        json(res, 500, { error: "Could not initialize chunk directory." });
+        return;
+      }
+
+      chunkUploads.set(uploadId, {
+        uploadId,
+        sessionHash: hash,
+        root: s.root,
+        authKey: s.authKey,
+        wantedName,
+        totalSize,
+        chunkSize,
+        totalChunks,
+        permanent: isPerm,
+        tempDir,
+        receivedParts: new Map(),
+        createdAt: Date.now(),
+      });
+
+      json(res, 201, {
+        uploadId,
+        chunkSize,
+        totalChunks,
+      });
+    },
+  );
+
+  api.put(
+    "/chunks/:uploadId/:partNumber",
+    requireSession,
+    express.raw({ type: () => true, limit: CHUNK_SIZE_BYTES + 1024 * 64 }),
+    async (req: Request, res: Response) => {
+      const hash = String(res.locals.hash || "");
+      const uploadId = String(req.params.uploadId || "");
+      const partNumber = Number(req.params.partNumber);
+      const st = chunkUploads.get(uploadId);
+
+      if (!st || st.sessionHash !== hash) {
+        json(res, 404, { error: "Chunk upload session not found or expired." });
+        return;
+      }
+      if (
+        !Number.isInteger(partNumber) ||
+        partNumber < 0 ||
+        partNumber >= st.totalChunks
+      ) {
+        json(res, 400, { error: "Invalid chunk part number." });
+        return;
+      }
+      const data = req.body;
+      if (!Buffer.isBuffer(data) || data.length === 0) {
+        json(res, 400, { error: "Empty chunk payload." });
+        return;
+      }
+
+      const partPath = path.join(st.tempDir, `part-${partNumber}`);
+      try {
+        await fs.promises.writeFile(partPath, data);
+        st.receivedParts.set(partNumber, data.length);
+        json(res, 200, {
+          ok: true,
+          partNumber,
+          bytes: data.length,
+          receivedCount: st.receivedParts.size,
+          totalChunks: st.totalChunks,
+        });
+      } catch (e: any) {
+        json(res, 500, { error: "Failed to store chunk." });
+      }
+    },
+  );
+
+  api.post(
+    "/chunks/:uploadId/complete",
+    requireSession,
+    async (req: Request, res: Response) => {
+      const s = res.locals.session as UploadSession;
+      const hash = String(res.locals.hash || "");
+      const uploadId = String(req.params.uploadId || "");
+      const st = chunkUploads.get(uploadId);
+
+      if (!st || st.sessionHash !== hash) {
+        json(res, 404, { error: "Chunk upload session not found or expired." });
+        return;
+      }
+
+      const missing: number[] = [];
+      for (let i = 0; i < st.totalChunks; i++) {
+        if (!st.receivedParts.has(i)) missing.push(i);
+      }
+      if (missing.length > 0) {
+        json(res, 409, {
+          error: `Missing ${missing.length} chunk(s).`,
+          missingParts: missing,
+        });
+        return;
+      }
+
+      const result = s.lock.then(async () => {
+        if (s.ended || isExpired(s)) {
+          throw Object.assign(new Error("Upload session expired."), {
+            status: 401,
+          });
+        }
+        const dir = path.join(s.root, UPLOAD_DIR);
+        await sbxMkdirp(s.root, dir);
+        const { name, abs } = await uniqueTarget(s.root, dir, st.wantedName);
+        await assertInsideRealRoot(s.root, abs);
+
+        // Stream-assemble parts sequentially into final destination (low RAM footprint)
+        const out = fs.createWriteStream(abs);
+        let assembledBytes = 0;
+        try {
+          for (let i = 0; i < st.totalChunks; i++) {
+            const partPath = path.join(st.tempDir, `part-${i}`);
+            await new Promise<void>((resolve, reject) => {
+              const rs = fs.createReadStream(partPath);
+              rs.on("data", (chunk) => {
+                assembledBytes += chunk.length;
+              });
+              rs.on("error", reject);
+              rs.on("end", () => resolve());
+              rs.pipe(out, { end: false });
+            });
+          }
+          await new Promise<void>((resolve, reject) => {
+            out.on("error", reject);
+            out.end(() => resolve());
+          });
+        } catch (err) {
+          try { out.destroy(); } catch {}
+          try { fs.unlinkSync(abs); } catch {}
+          throw err;
+        } finally {
+          cleanupChunkUpload(uploadId);
+        }
+
+        s.files.push({ name, size: assembledBytes, abs, permanent: st.permanent });
+        s.bytes += assembledBytes;
+
+        const sbxId = sandboxFileId(s.authKey, name);
+        fileShareRegistry.ensureFileShare({
+          fileId: sbxId,
+          name,
+          source: "sandbox",
+          sandboxPath: abs,
+          ownerKey: s.authKey,
+          isPublic: false,
+        });
+
+        // Persist to MongoDB GridFS in the background so assembly returns immediately
+        persistUploadedFileToMongoAsync({
+          name,
+          authKey: s.authKey,
+          isPerm: st.permanent,
+          abs,
+        });
+
+        if (!st.permanent) {
+          retentionTracker.push({
+            root: s.root,
+            abs,
+            deleteAt: Date.now() + uploadConfig.retentionMs,
+          });
+        }
+
+        return {
+          name,
+          size: assembledBytes,
+          path: `${UPLOAD_DIR}/${name}`,
+          permanent: st.permanent,
+        };
+      });
+      s.lock = result.catch(() => {});
+
+      try {
+        json(res, 201, { file: await result, ...statusOf(s) });
+      } catch (e: any) {
+        cleanupChunkUpload(uploadId);
+        const status = Number(e?.status) || 500;
+        json(res, status, {
+          error: status === 500 ? "Could not assemble uploaded file." : String(e.message),
+        });
+      }
+    },
+  );
+
+  api.delete("/chunks/:uploadId", requireSession, (req: Request, res: Response) => {
+    const hash = String(res.locals.hash || "");
+    const uploadId = String(req.params.uploadId || "");
+    const st = chunkUploads.get(uploadId);
+    if (st && st.sessionHash === hash) {
+      cleanupChunkUpload(uploadId);
+    }
+    json(res, 200, { ok: true });
+  });
 
   // File download endpoint
   api.get("/download", requireSession, async (req: Request, res: Response) => {

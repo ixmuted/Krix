@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { scrubbedBaseEnv } from "./security.js";
+import { markChildOomSacrifice } from "./runtimeOptimizer.js";
 import {
   allocateSandboxUid,
   ensureSandboxIdentitiesLoaded,
@@ -261,13 +262,17 @@ const DEFAULT_MAX_OUTPUT = 4 * 1024 * 1024;
 
 // Shell resource limits (soft caps; failures to lower limits are ignored).
 const LIMITS_PREFIX =
-  "ulimit -c 0 2>/dev/null; ulimit -f 1048576 2>/dev/null; ulimit -n 4096 2>/dev/null; ulimit -u 2048 2>/dev/null\n";
+  "ulimit -c 0 2>/dev/null; ulimit -f 524288 2>/dev/null; ulimit -n 1024 2>/dev/null; ulimit -u 256 2>/dev/null\n";
 
 export function buildLimitsPrefix(
-  ulimitFile = 1048576,
-  ulimitProc = 2048,
+  ulimitFile = 524288,
+  ulimitProc = 256,
+  maxMemKB?: number,
 ): string {
-  return `ulimit -c 0 2>/dev/null; ulimit -f ${ulimitFile} 2>/dev/null; ulimit -n 4096 2>/dev/null; ulimit -u ${ulimitProc} 2>/dev/null\n`;
+  const safeFile = Math.min(ulimitFile, 1048576);
+  const safeProc = Math.min(ulimitProc, 512);
+  const memCap = maxMemKB && maxMemKB > 65536 ? `ulimit -m ${maxMemKB} 2>/dev/null; ` : "";
+  return `ulimit -c 0 2>/dev/null; ${memCap}ulimit -f ${safeFile} 2>/dev/null; ulimit -n 1024 2>/dev/null; ulimit -u ${safeProc} 2>/dev/null\n`;
 }
 
 export interface RunOptions {
@@ -341,6 +346,7 @@ function runProcNow(
         stdio: [opts.input !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
         ...identityOpts(opts.cwd, opts.env?.HOME, opts.env?.TMPDIR),
       });
+      markChildOomSacrifice(child.pid);
     } catch (e: any) {
       resolve({
         code: null,
@@ -443,7 +449,7 @@ export function spawnShell(
   cmd: string,
   opts: { cwd: string; env: NodeJS.ProcessEnv },
 ): ChildProcess {
-  return spawn(
+  const proc = spawn(
     "/bin/bash",
     ["--noprofile", "--norc", "-c", LIMITS_PREFIX + cmd],
     {
@@ -454,6 +460,8 @@ export function spawnShell(
       ...identityOpts(opts.cwd, opts.env?.HOME, opts.env?.TMPDIR),
     },
   );
+  markChildOomSacrifice(proc.pid);
+  return proc;
 }
 
 /** Spawn the long-lived interactive shell used by sandbox_exec(persistent:true). */
@@ -468,6 +476,7 @@ export function spawnPersistentShell(opts: {
     stdio: ["pipe", "pipe", "pipe"],
     ...identityOpts(opts.cwd, opts.env?.HOME, opts.env?.TMPDIR),
   });
+  markChildOomSacrifice(proc.pid);
   proc.stdin?.on("error", () => {});
   proc.stderr?.resume();
   proc.stdin?.write(LIMITS_PREFIX);

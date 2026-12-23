@@ -119,6 +119,21 @@ export const SVG_ICONS: Record<string, string> = {
   sparkles: `<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>`,
   link: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
   book: `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/><path d="M6 2v20"/>`,
+
+  // Dedicated Settings Hub Vectors (refined 24x24 geometry)
+  "settings-gemini": `<path fill="currentColor" stroke="none" d="M12 1.8c.26 5.28 4.92 9.94 10.2 10.2-5.28.26-9.94 4.92-10.2 10.2-.26-5.28-4.92-9.94-10.2-10.2C7.08 11.74 11.74 7.08 12 1.8Z"/>`,
+  "settings-tools": `<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>`,
+  "settings-interface": `<rect width="18" height="16" x="3" y="4" rx="2.5"/><path d="M3 9h18"/><path d="M9 9v11"/><path d="M13 13h4"/><path d="M13 16.5h2.5"/>`,
+  "settings-account": `<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.5" r="3"/><path d="M6.6 18.8a6 6 0 0 1 10.8 0"/>`,
+  "settings-quota": `<path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/><circle cx="12" cy="14" r="1.5" fill="currentColor" stroke="none"/>`,
+  "settings-credentials": `<circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="m15.5 7.5 3 3"/><path d="m18 5 2 2"/>`,
+  "settings-env": `<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 10 2.5 2-2.5 2"/><path d="M12.5 14h4"/>`,
+  "settings-guardrails": `<path d="M12 21.5s7.5-3.6 7.5-9.5V5.6L12 2.5 4.5 5.6V12c0 5.9 7.5 9.5 7.5 9.5Z"/><path d="m9 12 2.1 2.1L15.2 10"/>`,
+  "settings-workspace": `<rect width="18" height="16" x="3" y="4" rx="2.5"/><path d="m7.5 10 2.5 2-2.5 2"/><path d="M12.5 14h4"/>`,
+  "settings-git": `<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><path d="M6 8.2v7.6"/><path d="M18 8.2a6 6 0 0 1-6 6H8.2"/>`,
+  "settings-appearance": `<circle cx="12" cy="12" r="8.5"/><path fill="currentColor" stroke="none" d="M12 3.5a8.5 8.5 0 0 1 0 17V3.5Z"/>`,
+  "settings-google-sync": `<path d="M21 12a9 9 0 0 1-15.4 6.4"/><path d="M3 12a9 9 0 0 1 15.4-6.4"/><path d="M18.4 3v2.7h-2.7"/><path d="M5.6 21v-2.7h2.7"/>`,
+  "settings-bell": `<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>`,
 };
 
 export function renderSvg(

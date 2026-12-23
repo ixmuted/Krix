@@ -118,6 +118,11 @@ export async function ensureMongoAuth(): Promise<void> {
           const client = new MongoClient(uri, {
             serverSelectionTimeoutMS: 5000,
             connectTimeoutMS: 5000,
+            socketTimeoutMS: 20000,
+            maxPoolSize: 5,
+            minPoolSize: 0,
+            maxIdleTimeMS: 30000,
+            compressors: ["zlib"],
             appName: "krix-auth",
           });
           await client.connect();
@@ -759,6 +764,21 @@ export function renameDynamicKey(
   return entry;
 }
 
+function sanitizeReturnTo(raw: unknown): string {
+  if (typeof raw !== "string") return "/";
+  const trimmed = raw.trim();
+  // Must be a strictly relative path on this origin (block //evil.com, /\evil.com, control chars)
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    /[\r\n\x00-\x1f]/.test(trimmed)
+  ) {
+    return "/";
+  }
+  return trimmed.slice(0, 512);
+}
+
 export function getPublicBaseUrl(req: Request): string {
   if (process.env.PUBLIC_BASE_URL) {
     return process.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
@@ -842,8 +862,7 @@ export function createGoogleAuthRouter(): Router {
       typeof req.query.returnTo === "string" ? req.query.returnTo : "/";
     const stateObj = {
       nonce: crypto.randomBytes(16).toString("hex"),
-      returnTo:
-        returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/",
+      returnTo: sanitizeReturnTo(returnTo),
     };
     const state = Buffer.from(JSON.stringify(stateObj)).toString("base64url");
 
@@ -900,7 +919,7 @@ export function createGoogleAuthRouter(): Router {
           Buffer.from(state, "base64url").toString("utf-8"),
         );
         if (parsed.returnTo && typeof parsed.returnTo === "string")
-          returnTo = parsed.returnTo;
+          returnTo = sanitizeReturnTo(parsed.returnTo);
       } catch {}
 
       const clientId = process.env.GOOGLE_CLIENT_ID;

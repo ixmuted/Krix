@@ -1,5 +1,5 @@
 // Workspace & Account Settings Hub + Dedicated Sub-Pages
-// Sectioned Claude-style hub navigation rendered natively in Krix's design system.
+// Styled natively with Krix design tokens (--bg-surface-*, --border-subtle, --fg-*).
 
 import { renderPageShell, escapeHtml } from "../components.js";
 import { renderSvg } from "../icons.js";
@@ -8,12 +8,12 @@ import {
   globalSkippedLabel,
   isDefaultGithubTool,
 } from "../../toolDefaults.js";
-import { getCryptoVaultStatus } from "../../cryptoVault.js";
 
 export type SettingsSection =
   | "hub"
   | "account"
   | "credentials"
+  | "env"
   | "security"
   | "workspace"
   | "agent"
@@ -46,9 +46,9 @@ export function renderSettingsPage(params: {
   const globalLocked = params.globalLocked === true;
   const sandboxAllowed = params.sandboxAllowed !== false;
   const quotaLimitDisplay = isOwner ? "300 MB" : "50 MB";
-  const roleBadge = isOwner ? "Server Owner" : "Standard";
-  const pidsLimit = isOwner ? "2048 PIDs" : "204 PIDs";
-  const bufferLimit = isOwner ? "4 MB max output" : "400 KB max output";
+  const roleBadge = isOwner ? "Owner" : "Standard";
+  const pidsLimit = isOwner ? "2,048" : "204";
+  const bufferLimit = isOwner ? "4 MB" : "400 KB";
 
   const keySettings = params.keySettings || {};
   const userAccount = params.userAccount || {};
@@ -72,14 +72,6 @@ export function renderSettingsPage(params: {
   const maskedRender = renderSecret
     ? `${renderSecret.slice(0, 4)}••••••••${renderSecret.slice(-4)}`
     : "";
-
-  const linkedGhUser = String(userAccount.linkedGithubUsername || "");
-  const linkedGhAlias = String(
-    keySettings.githubAlias || userAccount.linkedGithubAlias || linkedGhUser || "",
-  );
-  const linkedGhScopes: string[] = Array.isArray(userAccount.linkedGithubScopes)
-    ? userAccount.linkedGithubScopes
-    : [];
   const githubHost = String(keySettings.githubHost || "");
 
   const lockdownMode = Boolean(keySettings.lockdownMode);
@@ -124,8 +116,6 @@ export function renderSettingsPage(params: {
   const autoCopyShareLinks = prefs.autoCopyShareLinks !== false;
   const relativeTimestamps = prefs.relativeTimestamps !== false;
 
-  const vault = getCryptoVaultStatus();
-
   const enabledTools = new Set<string>(
     Array.isArray(keySettings.enabledTools) ? keySettings.enabledTools : [],
   );
@@ -133,9 +123,7 @@ export function renderSettingsPage(params: {
     Array.isArray(keySettings.disabledTools) ? keySettings.disabledTools : [],
   );
   const enabledCategories = new Set<string>(
-    Array.isArray(keySettings.enabledCategories)
-      ? keySettings.enabledCategories
-      : [],
+    Array.isArray(keySettings.enabledCategories) ? keySettings.enabledCategories : [],
   );
   const serverToolStates =
     params.toolStates && typeof params.toolStates === "object"
@@ -176,9 +164,24 @@ export function renderSettingsPage(params: {
     );
   };
 
+  const globalEnvVars: Array<{ name: string; value: string; secret?: boolean; note?: string; updatedAt?: number }> =
+    Array.isArray(keySettings.envVars) ? keySettings.envVars : [];
+  const maskEnvVal = (val: string, secret = true) => {
+    if (!secret) return val.length > 44 ? val.slice(0, 44) + "…" : val;
+    if (!val) return "Empty";
+    if (val.length <= 6) return "••••••••";
+    return val.slice(0, 3) + "••••••••" + val.slice(-3);
+  };
+
   const totalTools = (params.toolsCatalog || []).length;
+  const enabledToolCount = (params.toolsCatalog || []).filter((t: any) => isToolEnabled(t)).length;
   const countCat = (pred: (t: any) => boolean) =>
     (params.toolsCatalog || []).filter(pred).length;
+
+  const avatarEl = (size: number, ring = false) => `
+    <div class="settings-avatar${ring ? " has-ring" : ""}" style="width:${size}px; height:${size}px; font-size:${Math.round(size * 0.36)}px;">
+      ${userPicture ? `<img src="${escapeHtml(userPicture)}" alt="${escapeHtml(displayName)}" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials)}</span>`}
+    </div>`;
 
   const secretField = (
     inputId: string,
@@ -189,7 +192,7 @@ export function renderSettingsPage(params: {
     short: string,
   ) => `
     <div class="field">
-      <label for="${inputId}" class="cluster" style="gap:8px;">${renderSvg(icon, 16)}<span>${label}</span></label>
+      <label for="${inputId}" class="settings-field-label">${renderSvg(icon, 15)}<span>${label}</span></label>
       <div class="settings-secret-control">
         <input type="text" id="${inputId}" class="input mono" value="${escapeHtml(masked)}" data-secret="${escapeHtml(secret)}" data-masked="${escapeHtml(masked)}" data-editing="false" data-revealed="false" readonly tabindex="-1" placeholder="Not configured">
         <button type="button" class="btn ghost icon" onclick="toggleSettingsSecret('${inputId}','reveal',this)" title="Show or hide ${short} token" aria-label="Show or hide ${short} token">${renderSvg("eye", 15)}</button>
@@ -197,655 +200,527 @@ export function renderSettingsPage(params: {
       </div>
     </div>`;
 
-  const navTile = (href: string, icon: string, title: string, desc: string, badge?: string, keywords?: string) => `
-    <a href="${href}" class="settings-nav-tile" data-keywords="${escapeHtml(keywords || "")}">
-      <span class="settings-nav-icon">${renderSvg(icon, 18)}</span>
+  const navTile = (
+    href: string,
+    icon: string,
+    title: string,
+    desc: string,
+    tone = "neutral",
+    pill = "",
+    dot = "",
+  ) => `
+    <a href="${href}" class="settings-nav-tile">
+      <span class="settings-nav-icon tone-${tone}">${renderSvg(icon, 18)}</span>
       <span class="settings-nav-body">
-        <span class="settings-nav-title">${escapeHtml(title)}${badge ? ` <span class="badge" style="margin-left:6px;">${escapeHtml(badge)}</span>` : ""}</span>
+        <span class="settings-nav-title">${escapeHtml(title)}</span>
         <span class="settings-nav-desc">${escapeHtml(desc)}</span>
       </span>
+      ${pill ? `<span class="settings-tile-pill">${dot ? `<span class="settings-pill-dot ${dot}"></span>` : ""}<span>${escapeHtml(pill)}</span></span>` : ""}
       <span class="settings-nav-chevron">${renderSvg("chevron-right", 16)}</span>
     </a>`;
 
-  const subPageHeader = (title: string, subtitle: string) => `
-    <div class="settings-subhead">
-      <a href="/settings" class="btn ghost icon settings-back-btn" aria-label="Back to Settings" title="Back to Settings">${renderSvg("chevron-left", 18)}</a>
+  const pageHead = (title: string, subtitle: string, statusId = "") => `
+    <div class="settings-page-head">
       <div>
-        <h1 class="page-title" style="margin:0;">${escapeHtml(title)}</h1>
-        <p class="page-sub" style="margin:2px 0 0;">${escapeHtml(subtitle)}</p>
+        <h1 class="page-title">${escapeHtml(title)}</h1>
+        <p class="page-sub">${escapeHtml(subtitle)}</p>
+      </div>
+      ${statusId ? `<span id="${statusId}" class="settings-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>` : ""}
+    </div>`;
+
+  const actionBar = (
+    barId: string,
+    saveFn: string,
+    cancelFn: string,
+    saveLabel = "Save changes",
+    saveBtnId = "",
+  ) => `
+    <div id="${barId}" class="settings-actions-bar" hidden aria-hidden="true">
+      <span class="settings-dirty-indicator"><span class="settings-dirty-dot"></span>Unsaved changes</span>
+      <div class="settings-actions-btns">
+        <button type="button" class="btn secondary" onclick="${cancelFn}">Cancel</button>
+        <button type="button"${saveBtnId ? ` id="${saveBtnId}"` : ""} class="btn primary" onclick="${saveFn}">${escapeHtml(saveLabel)}</button>
       </div>
     </div>`;
 
   // ---------------------------------------------------------------------------
-  // Section Bodies
+  // Hub (no search bar, no exposed crypto, no outside quota numbers)
   // ---------------------------------------------------------------------------
 
   const hubHtml = `
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">Settings</h1>
-        <p class="page-sub">Manage your account, credentials, security guardrails, AI/MCP, Git, workspace, and interface preferences.</p>
-      </div>
-    </div>
+    ${pageHead("Settings", "Manage your account, workspace defaults, and app preferences.")}
 
-    <div class="search block search-input-wrap" style="margin-bottom:14px;">
-      ${renderSvg("search", 16)}
-      <input type="text" id="settingsHubSearch" placeholder="Search settings (e.g. gh proxy, AES, timeout, draft PR, compact, theme)..." oninput="filterSettingsHub(this.value)" autocomplete="off" spellcheck="false" aria-label="Search settings">
-    </div>
-
-    <a href="/settings/account" class="panel settings-profile-card">
-      <div class="settings-avatar">
-        ${userPicture ? `<img src="${escapeHtml(userPicture)}" alt="${escapeHtml(displayName)}" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials)}</span>`}
-      </div>
-      <div class="grow" style="min-width:0;">
+    <a href="/settings/account" class="settings-profile-card">
+      ${avatarEl(50, true)}
+      <div class="settings-profile-body">
         <div class="settings-profile-name">${escapeHtml(displayName)}</div>
-        <div class="settings-profile-meta">${escapeHtml(userEmail)} · ${escapeHtml(roleBadge)}</div>
+        <div class="settings-profile-meta">${escapeHtml(userEmail)}</div>
       </div>
+      <span class="badge settings-role-badge">${escapeHtml(roleBadge)}</span>
       <span class="settings-nav-chevron">${renderSvg("chevron-right", 16)}</span>
     </a>
 
+    <div class="settings-group-label">Account</div>
     <div class="settings-tile-group">
-      ${navTile(
-        "/settings/account",
-        "user",
-        "Account",
-        linkedGhUser
-          ? `Display name, linked GitHub (@${linkedGhUser}), sign out, and deletion`
-          : "Display name, link GitHub account, sign out, and account deletion",
-        linkedGhUser ? `@${linkedGhUser}` : undefined,
-      )}
-      ${navTile(
-        "/settings/quota",
-        "cpu",
-        "Resource allocation & quota",
-        `${quotaLimitDisplay} storage · ${bufferLimit} · ${pidsLimit}`,
-        quotaLimitDisplay,
-      )}
+      ${navTile("/settings/account", "settings-account", "Account", "Profile, display name & session", "neutral")}
+      ${navTile("/settings/quota", "settings-quota", "Resource quota", "Storage and workspace limits", "neutral")}
+      ${navTile("/settings/credentials", "settings-credentials", "Credentials", "GitHub token & Render API key", "neutral")}
     </div>
 
+    <div class="settings-group-label">Workspace & Sandbox</div>
     <div class="settings-tile-group">
-      ${navTile(
-        "/settings/credentials",
-        "key",
-        "Credentials & integrations",
-        "GitHub PAT with sandbox alias, Render API key, and GitHub Enterprise host",
-        githubSecret ? "Configured" : undefined,
-      )}
-      ${navTile(
-        "/settings/security",
-        "shield-check",
-        "Security & guardrails",
-        "AES-256-GCM · RSA-2048 · SHA-512 vault, token proxy isolation, lockdown & read-only mode",
-        sandboxTokenIsolation ? "Protected" : undefined,
-      )}
-      ${navTile(
-        "/settings/workspace",
-        "terminal",
-        "Workspace & defaults",
-        `gh CLI proxy shim (${ghCliProxyShim ? "On" : "Off"}), ${defaultExecTimeoutSec}s shell timeout, Git author & upload link defaults`,
-        `${defaultExecTimeoutSec}s`,
-      )}
-      ${navTile(
-        "/settings/agent",
-        "sparkles",
-        "AI & MCP preferences",
-        "Response format, MCP resources & prompts, dynamic discovery, truncation & image previews",
-        mcpResponseFormat,
-        "mcp response compact detailed minimal resources prompts discover tools truncation output metadata image previews",
-      )}
-      ${navTile(
-        "/settings/git",
-        "github",
-        "Git & GitHub preferences",
-        "Draft PR default, commit style, squash merge, clone depth, dotfiles & list page size",
-        commitStyle,
-        "git github pull request draft commit style conventional squash merge delete branch dotfiles clone depth page size",
-      )}
-      ${navTile(
-        "/settings/experience",
-        "layers",
-        "Interface & productivity",
-        "Default Files view, page density, compact mode, reduced motion, toast duration & shortcuts",
-        compactDensity ? "Compact" : "Standard",
-        "interface productivity store view table grid page size compact density reduced motion toast duration keyboard shortcuts auto copy timestamps",
-      )}
+      ${navTile("/settings/env", "settings-env", "Environment variables", "Global sandbox variables available to every key", "neutral", globalEnvVars.length > 0 ? `${globalEnvVars.length} ${globalEnvVars.length === 1 ? "var" : "vars"}` : "", globalEnvVars.length > 0 ? "on" : "")}
+      ${navTile("/settings/workspace", "settings-workspace", "Workspace defaults", "CLI shim, timeouts & Git identity", "neutral")}
+      ${navTile("/settings/security", "settings-guardrails", "Permissions & safety", "Read-only mode, filters & tool lock", "neutral", globalLocked ? "Locked" : "")}
+      ${navTile("/settings/agent", "settings-gemini", "AI & MCP", "Resources, prompts & output format", "gemini")}
+      ${navTile("/settings/git", "settings-git", "Git & GitHub", "PR defaults, commits & cloning", "neutral")}
     </div>
 
+    <div class="settings-group-label">App</div>
     <div class="settings-tile-group">
-      ${navTile(
-        "/settings/tools",
-        "sliders",
-        "Tool Permissions",
-        `Configure default and opt-in MCP tools (${totalTools} total)`,
-        String(totalTools),
-      )}
-      ${navTile(
-        "/settings/appearance",
-        "sun",
-        "Appearance & notifications",
-        "Theme mode (System, Light, Dark) and browser security alerts",
-      )}
+      ${navTile("/settings/tools", "settings-tools", "Tool permissions", "Enable or disable available tools", "neutral", `${enabledToolCount}/${totalTools}`)}
+      ${navTile("/settings/experience", "settings-interface", "Interface", "Layout, density, motion & shortcuts", "neutral")}
+      ${navTile("/settings/appearance", "settings-appearance", "Appearance & alerts", "Theme mode and notifications", "neutral")}
     </div>
   `;
+
+  // ---------------------------------------------------------------------------
+  // Account
+  // ---------------------------------------------------------------------------
 
   const accountHtml = `
-    ${subPageHeader("Account", "Manage your display name, linked GitHub identity, and session.")}
+    ${pageHead("Account", "Your profile, display name, and active session.", "statusAccount")}
 
-    <div class="panel">
-      <h2 class="panel-title">Profile</h2>
-      <p class="panel-sub" style="margin-bottom:14px;">Update how your name appears across Krix.</p>
-      <div class="stack">
+    <div class="panel settings-panel">
+      <div class="settings-account-hero">
+        ${avatarEl(68, true)}
+        <div class="settings-profile-body">
+          <div class="settings-hero-name-row">
+            <div class="settings-profile-name settings-hero-name">${escapeHtml(displayName)}</div>
+            <span class="badge settings-role-badge">${escapeHtml(roleBadge)}</span>
+          </div>
+          <div class="settings-profile-meta">${escapeHtml(userEmail)}</div>
+          <div class="settings-sync-note">${renderSvg("settings-google-sync", 12)}<span>Photo synced from your Google account</span></div>
+        </div>
+      </div>
+      <div class="settings-divider"></div>
+      <div class="stack settings-form-stack" id="accountProfileForm">
         <div class="field">
           <label for="accountDisplayName">Display name</label>
-          <input type="text" id="accountDisplayName" class="input" value="${escapeHtml(displayName)}" maxlength="64" placeholder="Your display name">
+          <input type="text" id="accountDisplayName" class="input" value="${escapeHtml(displayName)}" data-initial="${escapeHtml(displayName)}" maxlength="64" placeholder="Your name">
         </div>
         <div class="field">
-          <label>Email address</label>
-          <input type="text" class="input mono" value="${escapeHtml(userEmail)}" readonly disabled>
+          <label for="accountEmailReadonly">Email</label>
+          <input type="text" id="accountEmailReadonly" class="input mono" value="${escapeHtml(userEmail)}" readonly disabled>
         </div>
       </div>
-      <div class="modal-actions" style="justify-content:flex-start; margin-top:14px;">
-        <button type="button" class="btn primary" onclick="saveAccountProfile()">Save profile</button>
-      </div>
+      ${actionBar("accountProfileActions", "saveAccountProfile()", "cancelAccountProfile()", "Save profile", "saveAccountProfileBtn")}
     </div>
 
-    <div class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 class="panel-title">Link GitHub Account</h2>
-          <p class="panel-sub">Link via Personal Access Token for full GitHub API access (Actions, Gists, Notifications, Projects, and private repos — without GitHub App installation restrictions).</p>
-        </div>
-        ${linkedGhUser ? `<span class="badge success">@${escapeHtml(linkedGhUser)}</span>` : `<span class="badge">Not linked</span>`}
-      </div>
-      <div class="stack" style="margin-top:14px;">
-        <div class="field">
-          <label for="linkGithubAlias">Sandbox identity alias / username</label>
-          <input type="text" id="linkGithubAlias" class="input mono" value="${escapeHtml(linkedGhAlias)}" maxlength="40" placeholder="e.g. ixmuted">
-          <div class="list-meta" style="margin-top:4px;">Shown inside the sandbox as <code>KRIX_GITHUB_IDENTITY</code> so your raw PAT is never exposed in shell environment variables.</div>
-        </div>
-        <div class="field">
-          <label for="linkGithubPat">GitHub Personal Access Token</label>
-          <input type="password" id="linkGithubPat" class="input mono" placeholder="${githubSecret ? "Configured (enter new token to rotate)" : "ghp_... or github_pat_..."}">
-        </div>
-        ${
-          linkedGhScopes.length > 0
-            ? `<div class="list-meta">Detected classic PAT scopes: <span class="mono">${escapeHtml(linkedGhScopes.join(", "))}</span></div>`
-            : ""
-        }
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start; margin-top:14px;">
-        <button type="button" class="btn primary" onclick="linkGithubAccount()">${linkedGhUser ? "Update linked GitHub" : "Link GitHub"}</button>
-        ${linkedGhUser ? `<button type="button" class="btn danger" onclick="unlinkGithubAccount()">Unlink GitHub</button>` : ""}
-      </div>
-    </div>
-
-    <div class="panel danger">
-      <h2 class="panel-title" style="color:var(--error); margin-bottom:14px;">Danger zone</h2>
+    <div class="panel settings-panel danger">
+      <h2 class="panel-title settings-danger-title">Danger zone</h2>
       <div class="rows">
-        <div class="row">
-          <div><div class="row-title">Sign out</div><div class="row-desc">End your Google session on this device.</div></div>
-          <button type="button" class="btn danger danger-zone-btn" onclick="window.openSignOutModal ? window.openSignOutModal() : (window.location.href='/auth/logout')">${renderSvg("log-out", 15)}<span>Sign out</span></button>
+        <div class="row settings-row">
+          <div><div class="row-title">Sign out</div><div class="row-desc">End this browser session.</div></div>
+          <button type="button" class="btn danger" onclick="window.openSignOutModal ? window.openSignOutModal() : (window.location.href='/auth/logout')">${renderSvg("log-out", 15)}<span>Sign out</span></button>
         </div>
-        <div class="row">
-          <div><div class="row-title danger">Delete account</div><div class="row-desc">Permanently delete your account, API keys and all uploaded files.</div></div>
-          <button type="button" class="btn danger danger-zone-btn" onclick="openDeleteAccountModal()">${renderSvg("trash", 15)}<span>Delete account</span></button>
+        <div class="row settings-row">
+          <div><div class="row-title danger">Delete account</div><div class="row-desc">Scheduled for removal after a 30-day grace period.</div></div>
+          <button type="button" class="btn danger" onclick="openDeleteAccountModal()">${renderSvg("trash", 15)}<span>Delete</span></button>
         </div>
       </div>
     </div>
   `;
+
+  // ---------------------------------------------------------------------------
+  // Credentials (no internal crypto jargon)
+  // ---------------------------------------------------------------------------
 
   const credentialsHtml = `
-    ${subPageHeader("Credentials & Integrations", "Encrypted at rest with AES-256-GCM (HKDF-SHA-512) and RSA-2048-OAEP.")}
+    ${pageHead("Credentials", "Manage tokens used for GitHub and Render integrations.", "statusCredentials")}
 
-    <div class="panel">
-      <h2 class="panel-title">Provider credentials &amp; tokens</h2>
-      <p class="panel-sub" style="margin-bottom:16px;">Used by Krix to reach GitHub and Render on your behalf.</p>
-      <div class="stack">
-        ${secretField("settingsGithubInput", "github", "GitHub personal access token", maskedGitHub, githubSecret, "GitHub")}
+    <div class="panel settings-panel">
+      <h2 class="panel-title">API tokens</h2>
+      <p class="settings-sub" style="margin-bottom:16px;">Personal access tokens are stored privately and masked by default.</p>
+      <div class="stack settings-form-stack">
+        ${secretField("settingsGithubInput", "github", "GitHub token", maskedGitHub, githubSecret, "GitHub")}
         ${secretField("settingsRenderInput", "render", "Render API key", maskedRender, renderSecret, "Render")}
       </div>
-      <div class="modal-actions">
-        <button type="button" id="settingsCancelCredentialsBtn" class="btn secondary" onclick="cancelSettingsCredentials()" style="display:none;">Cancel</button>
-        <button type="button" id="settingsSaveCredentialsBtn" class="btn primary" onclick="saveSettingsCredentials()" style="display:none;">Save changes</button>
-      </div>
+      ${actionBar("credentialsTokenActions", "saveSettingsCredentials()", "cancelSettingsCredentials()", "Save tokens", "settingsSaveCredentialsBtn")}
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title">Sandbox Identity &amp; GitHub Enterprise</h2>
-      <p class="panel-sub" style="margin-bottom:14px;">Control how GitHub credentials appear in the sandbox and optionally target a self-hosted GitHub Enterprise Server.</p>
-      <div class="stack">
+    <div class="panel settings-panel">
+      <h2 class="panel-title">GitHub host &amp; alias</h2>
+      <p class="settings-sub" style="margin-bottom:14px;">Optional Enterprise Server domain and sandbox alias.</p>
+      <div class="stack settings-form-stack" id="githubHostForm">
         <div class="field">
-          <label for="secGithubAlias">Sandbox GitHub Alias / ID</label>
-          <input type="text" id="secGithubAlias" class="input mono" value="${escapeHtml(linkedGhAlias)}" placeholder="e.g. ixmuted">
+          <label for="secGithubAlias">Sandbox alias</label>
+          <input type="text" id="secGithubAlias" class="input mono" value="${escapeHtml(String(keySettings.githubAlias || ""))}" data-initial="${escapeHtml(String(keySettings.githubAlias || ""))}" placeholder="e.g. ixmuted">
         </div>
         <div class="field">
-          <label for="secGithubHost">GitHub Host (optional, default github.com)</label>
-          <input type="text" id="secGithubHost" class="input mono" value="${escapeHtml(githubHost)}" placeholder="github.com or github.company.com">
+          <label for="secGithubHost">GitHub host</label>
+          <input type="text" id="secGithubHost" class="input mono" value="${escapeHtml(githubHost)}" data-initial="${escapeHtml(githubHost)}" placeholder="github.com">
         </div>
       </div>
-      <div class="modal-actions" style="justify-content:flex-start; margin-top:14px;">
-        <button type="button" class="btn primary" onclick="saveSecurityIdentitySettings()">Save identity settings</button>
-      </div>
+      ${actionBar("githubHostActions", "saveSecurityIdentitySettings()", "cancelGithubHostSettings()", "Save changes", "saveGithubHostBtn")}
     </div>
   `;
 
+  // ---------------------------------------------------------------------------
+  // Permissions & safety (no internal crypto / vault details exposed)
+  // ---------------------------------------------------------------------------
+
   const securityHtml = `
-    ${subPageHeader("Security & Guardrails", "Defense-in-depth encryption, token isolation, and prompt-injection protection.")}
+    ${pageHead("Permissions & safety", "Control what actions Krix can take by default.", "statusSecurity")}
 
-    <div class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 class="panel-title">Cryptographic Vault</h2>
-          <p class="panel-sub">Active server-side encryption and signing primitives.</p>
-        </div>
-        <span class="badge success">Active</span>
-      </div>
-      <div class="rows" style="margin-top:12px;">
-        <div class="row"><div><div class="row-title">Symmetric Encryption</div><div class="row-desc mono">${escapeHtml(vault.symmetricCipher)}</div></div></div>
-        <div class="row"><div><div class="row-title">Asymmetric Envelope &amp; Signing</div><div class="row-desc mono">${escapeHtml(vault.asymmetricCipher)}</div></div></div>
-        <div class="row"><div><div class="row-title">Digests &amp; Pre-Signed Tokens</div><div class="row-desc mono">${escapeHtml(vault.hashAlgorithm)}</div></div></div>
-        <div class="row"><div><div class="row-title">RSA-2048 Key Fingerprint (SHA-512)</div><div class="row-desc mono">${escapeHtml(vault.rsaKeyFingerprint)}</div></div></div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Runtime Security Guardrails</h2>
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Default guardrails</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Zero-Exposure Sandbox Token Proxy</div>
-            <div class="row-desc">Replaces your raw GitHub PAT in the sandbox with an opaque handle tied to your alias (<code>KRIX_GITHUB_IDENTITY</code>) and injects auth strictly server-side.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Hide raw GitHub tokens</div><div class="row-desc">Keep your token out of sandbox commands and environment output.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${sandboxTokenIsolation ? "checked" : ""} onchange="updateSecurityToggle('sandboxTokenIsolation', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Lockdown Mode (Public Repos)</div>
-            <div class="row-desc">Hides issues, pull requests, and comments authored by external users without push access to stop indirect prompt injection.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Lockdown mode</div><div class="row-desc">Hide untrusted public repo issues and pull requests.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${lockdownMode ? "checked" : ""} onchange="updateSecurityToggle('lockdownMode', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Untrusted Content Sanitization</div>
-            <div class="row-desc">Strips invisible Unicode, bidi overrides, and Unicode Tag injection characters from GitHub issues, PRs, and comments.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Filter untrusted text</div><div class="row-desc">Clean invisible control characters from external content.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${sanitizeUntrusted ? "checked" : ""} onchange="updateSecurityToggle('sanitizeUntrusted', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Default Read-Only Mode</div>
-            <div class="row-desc">Blocks mutating MCP tools and rejects non-GET GitHub requests inside the sandbox credential proxy.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Read-only mode</div><div class="row-desc">Block write actions on GitHub repositories by default.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${readOnlyMode ? "checked" : ""} onchange="updateSecurityToggle('readOnlyMode', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Classic PAT Scope Filtering</div>
-            <div class="row-desc">Inspects <code>X-OAuth-Scopes</code> on classic <code>ghp_</code> tokens to hide tools the token cannot call.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Token scope filtering</div><div class="row-desc">Only expose tools supported by your connected token.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${patScopeFiltering ? "checked" : ""} onchange="updateSecurityToggle('patScopeFiltering', this.checked)"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Friendly zone</h2>
+    <div class="panel settings-panel">
       <div class="rows">
-        <div class="row">
+        <div class="row settings-row">
           <div>
-            <div class="row-title">Lock global tool changes <span id="globalLockBadge" class="badge" style="margin-left:6px;">${globalLocked ? "Locked" : "Unlocked"}</span></div>
-            <div class="row-desc">Stops global tool enables and disables from affecting your existing API keys and OAuth apps.</div>
+            <div class="row-title">Lock global tool changes <span id="globalLockBadge" class="badge${globalLocked ? " success" : ""}" style="margin-left:6px;">${globalLocked ? "Locked" : "Unlocked"}</span></div>
+            <div class="row-desc">Prevent global changes from affecting existing API keys.</div>
           </div>
-          <button type="button" id="globalLockBtn" class="btn friendly-zone-btn" data-locked="${globalLocked ? "true" : "false"}" onclick="toggleGlobalLock()">${renderSvg(globalLocked ? "unlock" : "lock", 15)}<span>${globalLocked ? "Unlock changes" : "Lock changes"}</span></button>
+          <button type="button" id="globalLockBtn" class="btn" data-locked="${globalLocked ? "true" : "false"}" onclick="toggleGlobalLock()">${renderSvg(globalLocked ? "unlock" : "lock", 15)}<span>${globalLocked ? "Unlock" : "Lock"}</span></button>
         </div>
       </div>
     </div>
   `;
+
+  // ---------------------------------------------------------------------------
+  // Workspace defaults
+  // ---------------------------------------------------------------------------
 
   const workspaceHtml = `
-    ${subPageHeader("Workspace & Defaults", "Safe, everyday configuration for sandbox execution, Git identity, and upload links.")}
+    ${pageHead("Workspace defaults", "Everyday sandbox, CLI, and upload settings.", "statusWorkspace")}
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Sandbox &amp; CLI Behavior</h2>
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Sandbox &amp; CLI</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Transparent <code>gh</code> CLI Proxy Shim</div>
-            <div class="row-desc">Auto-routes normal <code>gh pr</code>, <code>gh issue</code>, and <code>gh api</code> commands through Krix's local proxy so agents can use <code>gh</code> seamlessly while your real PAT stays hidden.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">gh CLI helper</div><div class="row-desc">Route gh commands seamlessly inside the sandbox.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${ghCliProxyShim ? "checked" : ""} onchange="updateWorkspaceToggle('ghCliProxyShim', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Persistent Shell by Default</div>
-            <div class="row-desc">Keep working directory, exported variables, and virtualenvs alive between <code>sandbox_exec</code> calls unless overridden.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Persistent shell</div><div class="row-desc">Keep working directory and environment across commands.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${defaultPersistentShell ? "checked" : ""} onchange="updateWorkspaceToggle('defaultPersistentShell', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Auto-Exclude <code>upload/</code> from Git Commits</div>
-            <div class="row-desc">Automatically adds <code>/upload</code> to <code>.git/info/exclude</code> so uploaded files are never accidentally committed.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Exclude upload/ from Git</div><div class="row-desc">Skip uploaded sandbox files when committing.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${autoExcludeUploadFromGit ? "checked" : ""} onchange="updateWorkspaceToggle('autoExcludeUploadFromGit', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Default Shell Command Timeout</div>
-            <div class="row-desc">Used when an AI agent runs <code>sandbox_exec</code> without specifying a custom timeout (capped at 120s).</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Default command timeout</div><div class="row-desc">Applies when no timeout is specified.</div></div>
+          <div class="settings-select-wrap">
+            <select id="wsExecTimeout" class="input mono settings-select" onchange="updateWorkspaceNumber('defaultExecTimeoutSec', Number(this.value))">
+              <option value="15" ${defaultExecTimeoutSec === 15 ? "selected" : ""}>15s</option>
+              <option value="30" ${defaultExecTimeoutSec === 30 ? "selected" : ""}>30s</option>
+              <option value="60" ${defaultExecTimeoutSec === 60 ? "selected" : ""}>60s</option>
+              <option value="90" ${defaultExecTimeoutSec === 90 ? "selected" : ""}>90s</option>
+              <option value="120" ${defaultExecTimeoutSec === 120 ? "selected" : ""}>120s</option>
+            </select>
           </div>
-          <select id="wsExecTimeout" class="input mono" style="width:auto; min-width:110px;" onchange="updateWorkspaceNumber('defaultExecTimeoutSec', Number(this.value))">
-            <option value="15" ${defaultExecTimeoutSec === 15 ? "selected" : ""}>15 sec</option>
-            <option value="30" ${defaultExecTimeoutSec === 30 ? "selected" : ""}>30 sec (default)</option>
-            <option value="60" ${defaultExecTimeoutSec === 60 ? "selected" : ""}>60 sec</option>
-            <option value="90" ${defaultExecTimeoutSec === 90 ? "selected" : ""}>90 sec</option>
-            <option value="120" ${defaultExecTimeoutSec === 120 ? "selected" : ""}>120 sec</option>
-          </select>
         </div>
       </div>
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title">Git Commit Identity &amp; Branch</h2>
-      <p class="panel-sub" style="margin-bottom:14px;">Applied automatically inside the sandbox (<code>GIT_AUTHOR_NAME</code>, <code>GIT_AUTHOR_EMAIL</code>, <code>KRIX_DEFAULT_BRANCH</code>).</p>
-      <div class="stack">
+    <div class="panel settings-panel">
+      <h2 class="panel-title">Git commit identity</h2>
+      <p class="settings-sub" style="margin-bottom:14px;">Default author metadata used for commits created in Krix.</p>
+      <div class="stack settings-form-stack" id="workspaceGitForm">
         <div class="field">
-          <label for="wsGitAuthorName">Default Git author name</label>
-          <input type="text" id="wsGitAuthorName" class="input" maxlength="64" value="${escapeHtml(gitAuthorName)}" placeholder="e.g. ${escapeHtml(displayName)}">
+          <label for="wsGitAuthorName">Author name</label>
+          <input type="text" id="wsGitAuthorName" class="input" maxlength="64" value="${escapeHtml(gitAuthorName)}" data-initial="${escapeHtml(gitAuthorName)}" placeholder="${escapeHtml(displayName)}">
         </div>
         <div class="field">
-          <label for="wsGitAuthorEmail">Default Git author email</label>
-          <input type="email" id="wsGitAuthorEmail" class="input mono" maxlength="120" value="${escapeHtml(gitAuthorEmail)}" placeholder="e.g. you@users.noreply.github.com">
+          <label for="wsGitAuthorEmail">Author email</label>
+          <input type="email" id="wsGitAuthorEmail" class="input mono" maxlength="120" value="${escapeHtml(gitAuthorEmail)}" data-initial="${escapeHtml(gitAuthorEmail)}" placeholder="you@users.noreply.github.com">
         </div>
         <div class="field">
-          <label for="wsDefaultGitBranch">Default branch name</label>
-          <input type="text" id="wsDefaultGitBranch" class="input mono" maxlength="64" value="${escapeHtml(defaultGitBranch)}" placeholder="e.g. main or live">
+          <label for="wsDefaultGitBranch">Default branch</label>
+          <input type="text" id="wsDefaultGitBranch" class="input mono" maxlength="64" value="${escapeHtml(defaultGitBranch)}" data-initial="${escapeHtml(defaultGitBranch)}" placeholder="main">
         </div>
       </div>
-      <div class="modal-actions" style="justify-content:flex-start; margin-top:14px;">
-        <button type="button" class="btn primary" onclick="saveWorkspaceGitDefaults()">Save Git defaults</button>
-      </div>
+      ${actionBar("workspaceGitActions", "saveWorkspaceGitDefaults()", "cancelWorkspaceGitDefaults()", "Save changes", "saveWorkspaceGitBtn")}
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Pre-Signed Upload Link Defaults</h2>
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Upload links</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Default Link Expiry (TTL)</div>
-            <div class="row-desc">How long one-time <code>create_upload_url</code> links remain valid when no custom TTL is passed.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Link expiry</div><div class="row-desc">Lifetime of temporary upload URLs.</div></div>
+          <div class="settings-select-wrap">
+            <select id="wsPresignedTtl" class="input mono settings-select" onchange="updateWorkspaceNumber('presignedUrlTtlMin', Number(this.value))">
+              <option value="5" ${presignedUrlTtlMin === 5 ? "selected" : ""}>5 min</option>
+              <option value="10" ${presignedUrlTtlMin === 10 ? "selected" : ""}>10 min</option>
+              <option value="15" ${presignedUrlTtlMin === 15 ? "selected" : ""}>15 min</option>
+              <option value="30" ${presignedUrlTtlMin === 30 ? "selected" : ""}>30 min</option>
+              <option value="60" ${presignedUrlTtlMin === 60 ? "selected" : ""}>60 min</option>
+            </select>
           </div>
-          <select id="wsPresignedTtl" class="input mono" style="width:auto; min-width:110px;" onchange="updateWorkspaceNumber('presignedUrlTtlMin', Number(this.value))">
-            <option value="5" ${presignedUrlTtlMin === 5 ? "selected" : ""}>5 min</option>
-            <option value="10" ${presignedUrlTtlMin === 10 ? "selected" : ""}>10 min (default)</option>
-            <option value="15" ${presignedUrlTtlMin === 15 ? "selected" : ""}>15 min</option>
-            <option value="30" ${presignedUrlTtlMin === 30 ? "selected" : ""}>30 min</option>
-            <option value="60" ${presignedUrlTtlMin === 60 ? "selected" : ""}>60 min</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Default Max Files per Link</div>
-            <div class="row-desc">Maximum number of files accepted by a single pre-signed upload URL (1–20).</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Max files per link</div><div class="row-desc">Limit for a single upload URL.</div></div>
+          <div class="settings-select-wrap">
+            <select id="wsPresignedMaxFiles" class="input mono settings-select" onchange="updateWorkspaceNumber('presignedUrlMaxFiles', Number(this.value))">
+              <option value="1" ${presignedUrlMaxFiles === 1 ? "selected" : ""}>1</option>
+              <option value="5" ${presignedUrlMaxFiles === 5 ? "selected" : ""}>5</option>
+              <option value="10" ${presignedUrlMaxFiles === 10 ? "selected" : ""}>10</option>
+              <option value="20" ${presignedUrlMaxFiles === 20 ? "selected" : ""}>20</option>
+            </select>
           </div>
-          <select id="wsPresignedMaxFiles" class="input mono" style="width:auto; min-width:110px;" onchange="updateWorkspaceNumber('presignedUrlMaxFiles', Number(this.value))">
-            <option value="1" ${presignedUrlMaxFiles === 1 ? "selected" : ""}>1 file</option>
-            <option value="5" ${presignedUrlMaxFiles === 5 ? "selected" : ""}>5 files (default)</option>
-            <option value="10" ${presignedUrlMaxFiles === 10 ? "selected" : ""}>10 files</option>
-            <option value="20" ${presignedUrlMaxFiles === 20 ? "selected" : ""}>20 files</option>
-          </select>
         </div>
       </div>
     </div>
   `;
 
-  const agentHtml = `
-    ${subPageHeader("AI & MCP Preferences", "Friendly defaults for how Krix formats replies, exposes resources, and trims large outputs.")}
+  // ---------------------------------------------------------------------------
+  // AI & MCP
+  // ---------------------------------------------------------------------------
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Protocol &amp; Discovery</h2>
+  const agentHtml = `
+    ${pageHead("AI & MCP", "Control how Krix exposes resources, prompts, and tool output.", "statusAgent")}
+
+    <div class="panel settings-panel">
+      <div class="settings-panel-head" style="margin-bottom:8px;">
+        <h2 class="panel-title">Capabilities</h2>
+        <span class="settings-gemini-badge">${renderSvg("settings-gemini", 13)}<span>MCP</span></span>
+      </div>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Expose MCP Resources (<code>sandbox://</code> &amp; <code>repo://</code>)</div>
-            <div class="row-desc">Allow supporting AI hosts to attach workspace and repository files directly as context resources.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">MCP resources</div><div class="row-desc">Expose sandbox:// and repo:// context URIs.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${enableMcpResources ? "checked" : ""} onchange="updatePrefToggle('enableMcpResources', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Expose MCP Workflow Prompts</div>
-            <div class="row-desc">Surface built-in slash-command templates like <code>issue_to_fix_workflow</code> and <code>pr_security_review</code>.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Workflow prompts</div><div class="row-desc">Enable built-in slash-command templates.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${enableMcpPrompts ? "checked" : ""} onchange="updatePrefToggle('enableMcpPrompts', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Dynamic Tool Discovery (<code>discover_tools</code>)</div>
-            <div class="row-desc">Allow AI agents to search your enabled tool catalog on demand.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Tool discovery</div><div class="row-desc">Allow AI clients to search enabled tools on demand.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${enableToolDiscovery ? "checked" : ""} onchange="updatePrefToggle('enableToolDiscovery', this.checked)"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Output &amp; Media</h2>
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Output</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Default MCP Response Format</div>
-            <div class="row-desc">Choose how concise or verbose tool JSON responses should be.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Response format</div><div class="row-desc">Verbosity of tool replies.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('mcpResponseFormat', this.value)">
+              <option value="compact" ${mcpResponseFormat === "compact" ? "selected" : ""}>Compact</option>
+              <option value="detailed" ${mcpResponseFormat === "detailed" ? "selected" : ""}>Detailed</option>
+              <option value="minimal" ${mcpResponseFormat === "minimal" ? "selected" : ""}>Minimal</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:130px;" onchange="updatePrefValue('mcpResponseFormat', this.value)">
-            <option value="compact" ${mcpResponseFormat === "compact" ? "selected" : ""}>Compact (default)</option>
-            <option value="detailed" ${mcpResponseFormat === "detailed" ? "selected" : ""}>Detailed</option>
-            <option value="minimal" ${mcpResponseFormat === "minimal" ? "selected" : ""}>Minimal</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Default Tool Output Truncation Limit</div>
-            <div class="row-desc">Cap huge command logs before sending them back to the LLM to save context tokens.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Output truncation</div><div class="row-desc">Maximum size for command logs.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('maxToolOutputKb', Number(this.value))">
+              <option value="32" ${maxToolOutputKb === 32 ? "selected" : ""}>32 KB</option>
+              <option value="64" ${maxToolOutputKb === 64 ? "selected" : ""}>64 KB</option>
+              <option value="100" ${maxToolOutputKb === 100 ? "selected" : ""}>100 KB</option>
+              <option value="256" ${maxToolOutputKb === 256 ? "selected" : ""}>256 KB</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:130px;" onchange="updatePrefValue('maxToolOutputKb', Number(this.value))">
-            <option value="32" ${maxToolOutputKb === 32 ? "selected" : ""}>32 KB</option>
-            <option value="64" ${maxToolOutputKb === 64 ? "selected" : ""}>64 KB</option>
-            <option value="100" ${maxToolOutputKb === 100 ? "selected" : ""}>100 KB (default)</option>
-            <option value="256" ${maxToolOutputKb === 256 ? "selected" : ""}>256 KB</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Inline Image Previews for Sandbox Images</div>
-            <div class="row-desc">Return native MCP image blocks when viewing PNG, JPEG, WebP, or GIF files from the sandbox.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Inline image previews</div><div class="row-desc">Return sandbox images directly to the AI.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${inlineImagePreviews ? "checked" : ""} onchange="updatePrefToggle('inlineImagePreviews', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Include Execution Timing Metadata</div>
-            <div class="row-desc">Attach lightweight duration and request timing hints to tool responses for debugging.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Timing metadata</div><div class="row-desc">Include execution duration in responses.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${includeToolMeta ? "checked" : ""} onchange="updatePrefToggle('includeToolMeta', this.checked)"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
   `;
 
-  const gitHtml = `
-    ${subPageHeader("Git & GitHub Preferences", "Everyday workflow defaults for pull requests, commits, and repository browsing.")}
+  // ---------------------------------------------------------------------------
+  // Git & GitHub
+  // ---------------------------------------------------------------------------
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Pull Requests &amp; Commits</h2>
+  const gitHtml = `
+    ${pageHead("Git & GitHub", "Defaults for pull requests, commits, and cloning.", "statusGit")}
+
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Pull requests &amp; commits</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Create Pull Requests as Draft by Default</div>
-            <div class="row-desc">Open new PRs in draft state when the agent doesn't explicitly specify draft vs. ready.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Draft PRs by default</div><div class="row-desc">Open new pull requests as drafts.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${defaultPrDraft ? "checked" : ""} onchange="updatePrefToggle('defaultPrDraft', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Default Commit Message Style</div>
-            <div class="row-desc">Style preference passed to workflow prompts and sandbox commit helpers.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Commit style</div><div class="row-desc">Preferred commit message format.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('commitStyle', this.value)">
+              <option value="conventional" ${commitStyle === "conventional" ? "selected" : ""}>Conventional</option>
+              <option value="concise" ${commitStyle === "concise" ? "selected" : ""}>Concise</option>
+              <option value="detailed" ${commitStyle === "detailed" ? "selected" : ""}>Detailed</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:155px;" onchange="updatePrefValue('commitStyle', this.value)">
-            <option value="conventional" ${commitStyle === "conventional" ? "selected" : ""}>Conventional (feat/fix)</option>
-            <option value="concise" ${commitStyle === "concise" ? "selected" : ""}>Concise one-liner</option>
-            <option value="detailed" ${commitStyle === "detailed" ? "selected" : ""}>Detailed multi-line</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Prefer Squash Merge in PR Workflows</div>
-            <div class="row-desc">Guides PR merge helpers to default to squash-and-merge for a cleaner git history.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Prefer squash merge</div><div class="row-desc">Default merge strategy hint.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${preferSquashMerge ? "checked" : ""} onchange="updatePrefToggle('preferSquashMerge', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Auto-Delete Head Branch Hint After Merge</div>
-            <div class="row-desc">Suggests cleaning up feature branches automatically once merged.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Auto-delete branch hint</div><div class="row-desc">Suggest removing merged feature branches.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${autoDeleteBranchHint ? "checked" : ""} onchange="updatePrefToggle('autoDeleteBranchHint', this.checked)"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Repository Browsing &amp; Cloning</h2>
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Browsing &amp; cloning</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Default Issue &amp; PR List Page Size</div>
-            <div class="row-desc">Number of items returned per page by GitHub listing tools when <code>per_page</code> is omitted.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">List page size</div><div class="row-desc">Items per page for issues and PRs.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('githubPerPage', Number(this.value))">
+              <option value="15" ${githubPerPage === 15 ? "selected" : ""}>15</option>
+              <option value="30" ${githubPerPage === 30 ? "selected" : ""}>30</option>
+              <option value="50" ${githubPerPage === 50 ? "selected" : ""}>50</option>
+              <option value="100" ${githubPerPage === 100 ? "selected" : ""}>100</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:120px;" onchange="updatePrefValue('githubPerPage', Number(this.value))">
-            <option value="15" ${githubPerPage === 15 ? "selected" : ""}>15 items</option>
-            <option value="30" ${githubPerPage === 30 ? "selected" : ""}>30 (default)</option>
-            <option value="50" ${githubPerPage === 50 ? "selected" : ""}>50 items</option>
-            <option value="100" ${githubPerPage === 100 ? "selected" : ""}>100 items</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Default Clone Depth</div>
-            <div class="row-desc">Shallow clones are much faster for large repos; pick Full history if you run <code>git blame</code> often.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Clone depth</div><div class="row-desc">Shallow clones are faster for large repos.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('gitCloneDepth', Number(this.value))">
+              <option value="1" ${gitCloneDepth === 1 ? "selected" : ""}>Shallow (1)</option>
+              <option value="20" ${gitCloneDepth === 20 ? "selected" : ""}>20 commits</option>
+              <option value="50" ${gitCloneDepth === 50 ? "selected" : ""}>50 commits</option>
+              <option value="0" ${gitCloneDepth === 0 ? "selected" : ""}>Full history</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:150px;" onchange="updatePrefValue('gitCloneDepth', Number(this.value))">
-            <option value="1" ${gitCloneDepth === 1 ? "selected" : ""}>Shallow (1 commit)</option>
-            <option value="20" ${gitCloneDepth === 20 ? "selected" : ""}>Last 20 commits</option>
-            <option value="50" ${gitCloneDepth === 50 ? "selected" : ""}>Last 50 commits</option>
-            <option value="0" ${gitCloneDepth === 0 ? "selected" : ""}>Full history</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Show Hidden Dotfiles in Listings</div>
-            <div class="row-desc">Include files like <code>.github</code>, <code>.gitignore</code>, and <code>.env.example</code> in repo directory listings.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Show dotfiles</div><div class="row-desc">Include hidden files in listings.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${showDotfiles ? "checked" : ""} onchange="updatePrefToggle('showDotfiles', this.checked)"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
   `;
 
-  const experienceHtml = `
-    ${subPageHeader("Interface & Productivity", "Personalize layout density, animations, shortcuts, and toast behavior across Krix.")}
+  // ---------------------------------------------------------------------------
+  // Interface
+  // ---------------------------------------------------------------------------
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Layout &amp; Navigation</h2>
+  const experienceHtml = `
+    ${pageHead("Interface", "Layout, motion, and productivity preferences.", "statusInterface")}
+
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Layout</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Default Files View</div>
-            <div class="row-desc">Choose whether <code>/store</code> opens in Table or Grid layout by default.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Default files view</div><div class="row-desc">Initial layout on the Files page.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('defaultStoreView', this.value, 'krix-store-view')">
+              <option value="table" ${defaultStoreView === "table" ? "selected" : ""}>Table</option>
+              <option value="grid" ${defaultStoreView === "grid" ? "selected" : ""}>Grid</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:125px;" onchange="updatePrefValue('defaultStoreView', this.value, 'krix-store-view')">
-            <option value="table" ${defaultStoreView === "table" ? "selected" : ""}>Table (default)</option>
-            <option value="grid" ${defaultStoreView === "grid" ? "selected" : ""}>Grid</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Items Per Page</div>
-            <div class="row-desc">Default page size for lists on Files, Uploads, and Tool Permissions.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Items per page</div><div class="row-desc">Default pagination count.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('uiPageSize', Number(this.value), 'krix-page-size')">
+              <option value="10" ${uiPageSize === 10 ? "selected" : ""}>10</option>
+              <option value="24" ${uiPageSize === 24 ? "selected" : ""}>24</option>
+              <option value="48" ${uiPageSize === 48 ? "selected" : ""}>48</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:125px;" onchange="updatePrefValue('uiPageSize', Number(this.value), 'krix-page-size')">
-            <option value="10" ${uiPageSize === 10 ? "selected" : ""}>10 items</option>
-            <option value="24" ${uiPageSize === 24 ? "selected" : ""}>24 (default)</option>
-            <option value="48" ${uiPageSize === 48 ? "selected" : ""}>48 items</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Compact Layout Density</div>
-            <div class="row-desc">Tightens vertical spacing across cards and settings rows. Takes effect immediately.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Compact density</div><div class="row-desc">Tighter spacing across panels and rows.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${compactDensity ? "checked" : ""} onchange="updateLiveUiToggle('compactDensity', 'krix-compact', this.checked)"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Reduced Motion</div>
-            <div class="row-desc">Minimizes UI transitions and animations across Krix. Takes effect immediately.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Reduced motion</div><div class="row-desc">Minimize transitions and animations.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${reducedMotion ? "checked" : ""} onchange="updateLiveUiToggle('reducedMotion', 'krix-reduced-motion', this.checked)"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Productivity &amp; Feedback</h2>
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Productivity</h2>
       <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Toast Notification Duration</div>
-            <div class="row-desc">How long confirmation and status banners stay visible before fading out.</div>
+        <div class="row settings-row">
+          <div><div class="row-title">Toast duration</div><div class="row-desc">How long status messages stay visible.</div></div>
+          <div class="settings-select-wrap">
+            <select class="input mono settings-select" onchange="updatePrefValue('toastDurationMs', Number(this.value), 'krix-toast-ms')">
+              <option value="2000" ${toastDurationMs === 2000 ? "selected" : ""}>2s</option>
+              <option value="3400" ${toastDurationMs === 3400 ? "selected" : ""}>3.4s</option>
+              <option value="5000" ${toastDurationMs === 5000 ? "selected" : ""}>5s</option>
+              <option value="8000" ${toastDurationMs === 8000 ? "selected" : ""}>8s</option>
+            </select>
           </div>
-          <select class="input mono" style="width:auto; min-width:140px;" onchange="updatePrefValue('toastDurationMs', Number(this.value), 'krix-toast-ms')">
-            <option value="2000" ${toastDurationMs === 2000 ? "selected" : ""}>2 sec (Fast)</option>
-            <option value="3400" ${toastDurationMs === 3400 ? "selected" : ""}>3.4 sec (Default)</option>
-            <option value="5000" ${toastDurationMs === 5000 ? "selected" : ""}>5 sec (Long)</option>
-            <option value="8000" ${toastDurationMs === 8000 ? "selected" : ""}>8 sec (Extra long)</option>
-          </select>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Quick Search Shortcut (<code>/</code>)</div>
-            <div class="row-desc">Press <code>/</code> anywhere outside inputs to open the global search palette (<code>Ctrl+K</code> always works).</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Search shortcut (/)</div><div class="row-desc">Open global search with the slash key.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${keyboardShortcuts ? "checked" : ""} onchange="updatePrefToggle('keyboardShortcuts', this.checked, 'krix-shortcuts')"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Auto-Copy New Share Links</div>
-            <div class="row-desc">Automatically copy generated file share links to your clipboard right after creation.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Auto-copy share links</div><div class="row-desc">Copy new links to your clipboard automatically.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${autoCopyShareLinks ? "checked" : ""} onchange="updatePrefToggle('autoCopyShareLinks', this.checked, 'krix-autocopy')"><span class="krix-slider"></span></label>
         </div>
-        <div class="row">
-          <div>
-            <div class="row-title">Show Relative Timestamps</div>
-            <div class="row-desc">Display human-friendly times like "5m ago" instead of full dates.</div>
-          </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Relative timestamps</div><div class="row-desc">Show "5m ago" instead of full dates.</div></div>
           <label class="switch krix-switch"><input type="checkbox" ${relativeTimestamps ? "checked" : ""} onchange="updatePrefToggle('relativeTimestamps', this.checked, 'krix-rel-time')"><span class="krix-slider"></span></label>
         </div>
       </div>
     </div>
   `;
 
-  const toolsHtml = `
-    ${subPageHeader("Tool Permissions", "Default tool access inherited by API keys and OAuth clients. Extended GitHub tools stay off by default.")}
+  // ---------------------------------------------------------------------------
+  // Tool permissions
+  // ---------------------------------------------------------------------------
 
-    <div class="panel">
-      <div class="stack" style="gap:12px;">
-        <div class="search block search-input-wrap">
-          ${renderSvg("search", 16)}
-          <input type="text" id="toolSearchInput" placeholder="Search tools" oninput="filterToolRows()" autocomplete="off" spellcheck="false" aria-label="Search tools">
+  const toolsHtml = `
+    ${pageHead("Tool permissions", "Extended GitHub tools remain off by default.", "statusTools")}
+
+    <div class="panel settings-panel">
+      <div class="settings-panel-head" style="margin-bottom:14px;">
+        <div>
+          <h2 class="panel-title">Workspace tools</h2>
+          <p class="settings-sub">Default tool availability for all keys unless overridden.</p>
         </div>
+        <span class="badge tabular" id="settingsToolsCount">${enabledToolCount} enabled</span>
+      </div>
+      <div class="search block" style="margin-bottom:12px;">
+        ${renderSvg("search", 15)}
+        <input type="search" id="toolSearchInput" placeholder="Search tools" oninput="filterToolRows()" autocomplete="off" spellcheck="false" aria-label="Search tools">
+      </div>
+      <div class="settings-pill-scroll">
         <div class="category-filter-grid">
           <button type="button" class="category-filter-pill active" data-cat="All" onclick="filterSettingsCat('All', this)">All (${totalTools})</button>
           <button type="button" class="category-filter-pill" data-cat="Sandbox" onclick="filterSettingsCat('Sandbox', this)">Sandbox (${countCat((t: any) => ["Sandbox", "Files", "Search"].includes(t.category))})</button>
@@ -872,11 +747,11 @@ export function renderSettingsPage(params: {
                 : "";
             return `
           <div class="settings-tool-row tool-toggle-row${credentialBlocked ? " tool-blocked" : ""}" data-cat="${escapeHtml(cat)}" data-tool-name="${escapeHtml(t.name).toLowerCase()}" data-name="${escapeHtml(t.name)}">
-            <div class="grow">
+            <div class="grow" style="min-width:0;">
               <div class="list-name mono" style="font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(t.name)}</div>
               <div class="list-meta">${escapeHtml(cat)}${blockedLabel ? ` · ${escapeHtml(blockedLabel)}${escapeHtml(returnsHint)}` : ""}${skippedLabel ? ` · ${escapeHtml(skippedLabel)}` : ""}</div>
             </div>
-            <label class="switch krix-switch" title="${blockedLabel ? escapeHtml(blockedLabel) : "Toggle tool permission"}">
+            <label class="switch krix-switch" title="${blockedLabel ? escapeHtml(blockedLabel) : "Toggle tool"}">
               <input type="checkbox" aria-label="${escapeHtml(t.name)}" onchange="toggleToolPermission('${escapeHtml(t.name)}', this.checked, this)" ${isEnabled ? "checked" : ""}${credentialBlocked ? " disabled" : ""}>
               <span class="krix-slider"></span>
             </label>
@@ -884,8 +759,9 @@ export function renderSettingsPage(params: {
           })
           .join("")}
       </div>
+      <div id="settingsToolsEmpty" class="settings-empty" hidden>No matching tools found.</div>
       <div class="pager permission-pagination">
-        <span id="settingsToolsPageInfo">Page 1 of 1</span>
+        <span id="settingsToolsPageInfo" class="tabular">Page 1 of 1</span>
         <div class="cluster">
           <button type="button" id="settingsToolsPrev" class="pager-btn pager-prev" onclick="changeSettingsToolsPage(-1)" aria-label="Previous page">${renderSvg("chevron-left", 16)}<span>Previous</span></button>
           <button type="button" id="settingsToolsNext" class="pager-btn pager-next" onclick="changeSettingsToolsPage(1)" aria-label="Next page"><span>Next</span>${renderSvg("chevron-right", 16)}</button>
@@ -893,64 +769,201 @@ export function renderSettingsPage(params: {
       </div>
     </div>
 
-    <div class="panel danger">
+    <div class="panel settings-panel danger">
       <div class="rows">
-        <div class="row">
-          <div><div class="row-title">Reset Tool Permissions</div><div class="row-desc">Reset all tool access overrides back to default permissions.</div></div>
-          <button type="button" class="btn danger danger-zone-btn" onclick="resetToolDefaults()">${renderSvg("refresh", 15)}<span>Reset tools</span></button>
+        <div class="row settings-row">
+          <div><div class="row-title">Reset overrides</div><div class="row-desc">Restore all tool permissions to their defaults.</div></div>
+          <button type="button" class="btn danger" onclick="resetToolDefaults()">${renderSvg("refresh", 15)}<span>Reset</span></button>
         </div>
       </div>
     </div>
   `;
+
+  // ---------------------------------------------------------------------------
+  // Resource quota
+  // ---------------------------------------------------------------------------
 
   const quotaHtml = `
-    ${subPageHeader("Resource Allocation & Quota", isOwner ? "Owner tier: full storage capacity and sandbox compute." : "Standard tier: isolated workspace sandbox quota.")}
+    ${pageHead("Resource quota", isOwner ? "Owner workspace limits." : "Standard workspace limits.")}
 
-    <div class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 class="panel-title">Workspace limits</h2>
-          <p class="panel-sub">Active limits applied to your sandbox and cloud file store.</p>
-        </div>
-        <span class="badge">${quotaLimitDisplay}</span>
+    <div class="stats settings-quota-grid">
+      <div class="stat">
+        <div class="stat-label">${renderSvg("database", 14)}<span>Storage</span></div>
+        <div class="stat-value tabular">${quotaLimitDisplay}</div>
+        <div class="list-meta">Cloud &amp; sandbox</div>
       </div>
-      <div class="stats quota-stats">
-        <div class="stat"><div class="stat-label">Storage Capacity</div><div class="stat-value">${quotaLimitDisplay}</div></div>
-        <div class="stat"><div class="stat-label">Account Role</div><div class="stat-value sm">${roleBadge}</div></div>
-        <div class="stat"><div class="stat-label">Buffer Limit</div><div class="stat-value sm mono">${bufferLimit}</div></div>
-        <div class="stat"><div class="stat-label">Process Limit</div><div class="stat-value sm mono">${pidsLimit}</div></div>
+      <div class="stat">
+        <div class="stat-label">${renderSvg("settings-account", 14)}<span>Tier</span></div>
+        <div class="stat-value sm">${roleBadge}</div>
+        <div class="list-meta">Account role</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">${renderSvg("settings-workspace", 14)}<span>Buffer limit</span></div>
+        <div class="stat-value sm mono tabular">${bufferLimit}</div>
+        <div class="list-meta">Max command output</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">${renderSvg("settings-quota", 14)}<span>Processes</span></div>
+        <div class="stat-value sm mono tabular">${pidsLimit}</div>
+        <div class="list-meta">Max concurrent PIDs</div>
+      </div>
+    </div>
+
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Plan details</h2>
+      <div class="rows">
+        <div class="row settings-row">
+          <div><div class="row-title">Account tier</div><div class="row-desc">Determines storage, output buffer, and process limits.</div></div>
+          <span class="badge">${escapeHtml(roleBadge)}</span>
+        </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Sandbox access</div><div class="row-desc">Isolated container for running builds, scripts, and git.</div></div>
+          <span class="badge${sandboxAllowed ? " success" : ""}">${sandboxAllowed ? "Enabled" : "Restricted"}</span>
+        </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Active API keys</div><div class="row-desc">Keys currently configured under this account.</div></div>
+          <span class="badge tabular">${(params.keys || []).length}</span>
+        </div>
       </div>
     </div>
   `;
 
-  const appearanceHtml = `
-    ${subPageHeader("Appearance & Notifications", "Customize Krix theme and browser security alerts.")}
+  // ---------------------------------------------------------------------------
+  // Appearance & alerts
+  // ---------------------------------------------------------------------------
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Appearance</h2>
+  const appearanceHtml = `
+    ${pageHead("Appearance & alerts", "Theme mode and browser notifications.")}
+
+    <div class="panel settings-panel">
+      <h2 class="panel-title">Theme</h2>
+      <p class="settings-sub" style="margin-bottom:14px;">Choose how Krix looks on this device.</p>
+      <div class="settings-theme-grid">
+        <button type="button" class="settings-theme-card" data-theme-mode="system" onclick="window.setThemeMode('system')" aria-label="System theme">
+          <span class="settings-theme-preview preview-system" aria-hidden="true"><span></span><span></span></span>
+          <span class="settings-theme-meta">${renderSvg("monitor", 14)}<span class="settings-theme-label">System</span></span>
+        </button>
+        <button type="button" class="settings-theme-card" data-theme-mode="light" onclick="window.setThemeMode('light')" aria-label="Light theme">
+          <span class="settings-theme-preview preview-light" aria-hidden="true"><span></span><span></span></span>
+          <span class="settings-theme-meta">${renderSvg("sun", 14)}<span class="settings-theme-label">Light</span></span>
+        </button>
+        <button type="button" class="settings-theme-card" data-theme-mode="dark" onclick="window.setThemeMode('dark')" aria-label="Dark theme">
+          <span class="settings-theme-preview preview-dark" aria-hidden="true"><span></span><span></span></span>
+          <span class="settings-theme-meta">${renderSvg("moon", 14)}<span class="settings-theme-label">Dark</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Notifications</h2>
       <div class="rows">
-        <div class="row">
-          <div><div class="row-title">Theme</div><div class="row-desc">Match your system or pick a fixed color scheme.</div></div>
-          <div class="theme-mode-control">
-            <button type="button" class="theme-mode-button" data-theme-mode="system" onclick="window.setThemeMode('system')" aria-label="System theme" title="System">${renderSvg("monitor", 16)}</button>
-            <button type="button" class="theme-mode-button" data-theme-mode="light" onclick="window.setThemeMode('light')" aria-label="Light theme" title="Light">${renderSvg("sun", 16)}</button>
-            <button type="button" class="theme-mode-button" data-theme-mode="dark" onclick="window.setThemeMode('dark')" aria-label="Dark theme" title="Dark">${renderSvg("moon", 16)}</button>
+        <div class="row settings-row">
+          <div>
+            <div class="row-title">Browser alerts <span id="browserNotifBadge" class="badge" style="margin-left:6px;">Off</span></div>
+            <div class="row-desc">Alerts for sign-ins, keys, and account changes.</div>
           </div>
+          <button type="button" id="browserNotifToggleBtn" class="btn" onclick="window.krixNotifications && window.krixNotifications.toggle()">${renderSvg("settings-bell", 15)}<span>Enable</span></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+
+  // ---------------------------------------------------------------------------
+  // Environment variables (Global — available to every key & sandbox by default)
+  // ---------------------------------------------------------------------------
+
+  const envRowsHtml = globalEnvVars.length > 0
+    ? globalEnvVars.map((v) => {
+        const masked = maskEnvVal(v.value, v.secret !== false);
+        const safeName = escapeHtml(v.name);
+        const safeVal = escapeHtml(v.value);
+        const safeNote = escapeHtml(v.note || "");
+        const jsName = JSON.stringify(v.name).replace(/'/g, "\'");
+        return `
+        <div class="env-row" data-env-name="${safeName}">
+          <div class="env-row-main">
+            <div class="env-row-top">
+              <code class="env-var-key">${safeName}</code>
+              <span class="env-scope-pill global">Global</span>
+              ${v.secret !== false ? `<span class="env-scope-pill">Masked</span>` : ""}
+            </div>
+            <div class="env-var-val mono" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
+            ${safeNote ? `<div class="env-var-note">${safeNote}</div>` : ""}
+          </div>
+          <div class="env-row-actions">
+            <button type="button" class="btn ghost icon" onclick="toggleEnvRowReveal(this)" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
+            <button type="button" class="btn ghost icon" onclick="copyEnvRowValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 15)}</button>
+            <button type="button" class="btn ghost icon" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 15)}</button>
+            <button type="button" class="btn ghost icon danger-icon" onclick="deleteGlobalEnvVar(${jsName})" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
+          </div>
+        </div>`;
+      }).join("")
+    : `<div class="env-empty">
+        <div class="env-empty-icon">${renderSvg("settings-env", 22)}</div>
+        <div class="env-empty-title">No global environment variables yet</div>
+        <div class="env-empty-desc">Add a variable above and your AI can access it immediately as <code class="mono">$NAME</code> inside any sandbox command.</div>
+      </div>`;
+
+  const envHtml = `
+    ${pageHead("Environment variables", "Global variables injected into every sandbox by default. Per-key overrides can be set in API Key Settings.", "statusEnv")}
+
+    <div class="panel settings-panel">
+      <div class="settings-panel-head">
+        <div>
+          <h2 class="panel-title" id="envFormTitle">Add global variable</h2>
+          <p class="settings-sub">Encrypted at rest with AES-256-GCM. Available to all your API keys unless overridden per key.</p>
+        </div>
+        <span class="badge">${globalEnvVars.length} / 50</span>
+      </div>
+
+      <div class="env-form-grid" style="margin-top:14px;">
+        <div class="field">
+          <label for="envVarName">Variable name</label>
+          <input type="text" id="envVarName" class="input mono" placeholder="e.g. OPENAI_API_KEY" maxlength="64" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="envVarValue">Value</label>
+          <div class="settings-secret-control">
+            <input type="password" id="envVarValue" class="input mono" placeholder="Enter value..." autocomplete="new-password">
+            <button type="button" class="btn ghost icon" onclick="toggleEnvInputMask()" title="Show or hide input" aria-label="Show or hide input">${renderSvg("eye", 15)}</button>
+          </div>
+        </div>
+        <div class="field env-form-span">
+          <label for="envVarNote">Note <span style="font-weight:400; color:var(--fg-muted);">(optional)</span></label>
+          <input type="text" id="envVarNote" class="input" placeholder="What this variable is used for" maxlength="80">
+        </div>
+      </div>
+
+      <div class="env-form-footer">
+        <label class="env-mask-check">
+          <input type="checkbox" id="envVarSecret" checked>
+          <span>Mask value in UI</span>
+        </label>
+        <div class="settings-actions-btns">
+          <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
+          <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Add variable</button>
         </div>
       </div>
     </div>
 
-    <div class="panel">
-      <h2 class="panel-title" style="margin-bottom:14px;">Browser notifications</h2>
-      <div class="rows">
-        <div class="row">
-          <div>
-            <div class="row-title">Security &amp; account alerts <span id="browserNotifBadge" class="badge" style="margin-left:6px;">Off</span></div>
-            <div class="row-desc">Get native browser alerts for account changes, new login IPs, API key and OAuth updates, credential changes, and public shares.</div>
-          </div>
-          <button type="button" id="browserNotifToggleBtn" class="btn" onclick="window.krixNotifications && window.krixNotifications.toggle()">Enable notifications</button>
+    <div class="panel settings-panel">
+      <div class="settings-panel-head">
+        <div>
+          <h2 class="panel-title">Global variables</h2>
+          <p class="settings-sub">Automatically available in every sandbox across all keys.</p>
         </div>
+        <a href="/api" class="btn secondary sm">Per-key overrides</a>
       </div>
+      <div class="env-list" style="margin-top:14px;">
+        ${envRowsHtml}
+      </div>
+    </div>
+
+    <div class="panel settings-panel env-tip-panel">
+      <div class="env-tip-title">Using variables in your sandbox</div>
+      <p class="settings-sub" style="margin-top:4px;">Reference any variable by name in shell commands or code — changes apply on the very next command without reconnecting:</p>
+      <div class="env-code-row mono"><span>$MY_VAR</span><span>process.env.MY_VAR</span><span>os.environ["MY_VAR"]</span></div>
     </div>
   `;
 
@@ -958,6 +971,7 @@ export function renderSettingsPage(params: {
     hub: hubHtml,
     account: accountHtml,
     credentials: credentialsHtml,
+    env: envHtml,
     security: securityHtml,
     workspace: workspaceHtml,
     agent: agentHtml,
@@ -970,85 +984,593 @@ export function renderSettingsPage(params: {
 
   const content = `
     <style>
+      .settings-shell {
+        max-width: 780px;
+        margin: 0 auto;
+        width: 100%;
+      }
+      .settings-page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .settings-saved-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--fg-2);
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-full);
+        padding: 4px 10px;
+        opacity: 0;
+        transform: translateY(-2px);
+        pointer-events: none;
+        transition: opacity .18s ease, transform .18s ease;
+        flex-shrink: 0;
+      }
+      .settings-saved-chip.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .settings-panel {
+        background: var(--bg-surface-0);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-xl);
+        padding: 20px 22px;
+        margin-bottom: 16px;
+        transition: border-color .15s ease;
+      }
+      .settings-panel.danger {
+        border-color: color-mix(in srgb, var(--error) 28%, var(--border-subtle));
+      }
+      .settings-danger-title { color: var(--error); margin-bottom: 6px; }
+      .settings-section-title { margin-bottom: 6px; }
+      .settings-panel-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .settings-sub { font-size: 13px; color: var(--fg-3); margin: 3px 0 0; line-height: 1.45; }
+      .settings-hint { font-size: 12px; color: var(--fg-3); line-height: 1.4; }
+      .settings-divider { height: 1px; background: var(--border-subtle); margin: 16px 0; }
+      .settings-form-stack { gap: 14px; }
+      .settings-field-label { display: inline-flex; align-items: center; gap: 7px; }
+      .tabular { font-variant-numeric: tabular-nums; }
+
+      /* Dirty-state Save/Cancel bar: hidden until edited */
+      .settings-actions-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border-subtle);
+        animation: settingsBarIn .16s ease;
+      }
+      .settings-actions-bar[hidden] { display: none !important; }
+      .settings-actions-btns { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .settings-dirty-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        color: var(--fg-2);
+        font-weight: 500;
+      }
+      .settings-dirty-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        flex-shrink: 0;
+      }
+      @keyframes settingsBarIn {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* Profile hero card */
       .settings-profile-card {
         display: flex;
         align-items: center;
         gap: 14px;
+        padding: 16px 18px;
+        background: var(--bg-surface-0);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-xl);
         text-decoration: none;
-        color: inherit;
-        transition: border-color .15s ease, background .15s ease;
+        color: var(--fg);
+        margin-bottom: 20px;
+        transition: background .14s ease, border-color .14s ease;
       }
-      .settings-profile-card:hover { border-color: var(--border-strong, var(--border)); }
+      .settings-profile-card:hover {
+        background: var(--bg-surface-2);
+        border-color: var(--border-medium);
+      }
+      .settings-profile-card:hover .settings-nav-chevron { transform: translateX(2px); }
+      .settings-profile-card:focus-visible,
+      .settings-nav-tile:focus-visible,
+      .settings-theme-card:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .settings-account-hero { display: flex; align-items: center; gap: 16px; }
+      .settings-hero-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .settings-hero-name { font-size: 17px !important; }
+      .settings-role-badge { font-variant-numeric: tabular-nums; flex-shrink: 0; }
+      .settings-sync-note {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--fg-3);
+        margin-top: 5px;
+      }
       .settings-avatar {
-        width: 46px;
-        height: 46px;
         border-radius: 50%;
         overflow: hidden;
-        background: var(--bg-subtle, rgba(127,127,127,.14));
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
         display: flex;
         align-items: center;
         justify-content: center;
         font-weight: 600;
+        color: var(--fg-2);
         flex-shrink: 0;
+        transition: box-shadow .14s ease;
       }
-      .settings-avatar img { width: 100%; height: 100%; object-fit: cover; }
-      .settings-profile-name { font-size: 16px; font-weight: 600; line-height: 1.3; }
-      .settings-profile-meta { font-size: 13px; color: var(--text-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .settings-tile-group {
-        background: var(--surface, var(--bg-elevated));
-        border: 1px solid var(--border);
-        border-radius: var(--radius-lg, 14px);
+      .settings-avatar.has-ring {
+        box-shadow: 0 0 0 2px var(--bg-surface-0), 0 0 0 3px var(--border-subtle);
+      }
+      .settings-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .settings-profile-body { flex: 1; min-width: 0; }
+      .settings-profile-name {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--fg);
+        line-height: 1.3;
         overflow: hidden;
-        margin-bottom: 16px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .settings-profile-meta {
+        font-size: 13px;
+        color: var(--fg-3);
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Hub groups & tiles */
+      .settings-group-label {
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        color: var(--fg-3);
+        padding: 0 4px;
+        margin: 0 0 8px;
+      }
+      .settings-tile-group {
+        background: var(--bg-surface-0);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-xl);
+        overflow: hidden;
+        margin-bottom: 20px;
       }
       .settings-nav-tile {
         display: flex;
         align-items: center;
         gap: 14px;
-        padding: 15px 18px;
+        padding: 13px 16px;
+        min-height: 60px;
         text-decoration: none;
-        color: inherit;
-        border-bottom: 1px solid var(--border-subtle, var(--border));
+        color: var(--fg);
+        border-bottom: 1px solid var(--border-subtle);
         transition: background .12s ease;
       }
       .settings-nav-tile:last-child { border-bottom: none; }
-      .settings-nav-tile:hover { background: var(--bg-hover, rgba(127,127,127,.06)); }
+      .settings-nav-tile:hover { background: var(--bg-surface-2); }
+      .settings-nav-tile:hover .settings-nav-icon {
+        border-color: var(--border-medium);
+        color: var(--fg);
+      }
+      .settings-nav-tile:hover .settings-nav-chevron {
+        color: var(--fg-2);
+        transform: translateX(2px);
+      }
       .settings-nav-icon {
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
-        background: var(--bg-subtle, rgba(127,127,127,.1));
+        width: 36px;
+        height: 36px;
+        border-radius: var(--radius-md);
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        color: var(--text);
+        color: var(--fg-2);
+        transition: border-color .14s ease, color .14s ease, background .14s ease;
+      }
+      .settings-nav-icon.tone-gemini {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface-2));
+        border-color: color-mix(in srgb, var(--accent) 22%, var(--border-subtle));
       }
       .settings-nav-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-      .settings-nav-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; }
-      .settings-nav-desc { font-size: 12.5px; color: var(--text-muted); }
-      .settings-nav-chevron { color: var(--text-muted); flex-shrink: 0; display: inline-flex; }
-      .settings-subhead { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-      .settings-back-btn { width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0; }
+      .settings-nav-title { font-size: 14px; font-weight: 500; color: var(--fg); line-height: 1.3; }
+      .settings-nav-desc {
+        font-size: 12.5px;
+        color: var(--fg-3);
+        line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .settings-tile-pill {
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--fg-2);
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-full);
+        padding: 2px 8px;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .settings-nav-chevron {
+        color: var(--fg-3);
+        flex-shrink: 0;
+        display: inline-flex;
+        transition: transform .14s ease, color .14s ease;
+      }
+
+      /* Gemini MCP badge */
+      .settings-gemini-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface-2));
+        border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
+        border-radius: var(--radius-full);
+        padding: 2px 9px;
+      }
+
+      /* Rows & custom select */
+      .settings-row {
+        gap: 16px;
+        padding: 13px 6px;
+        margin: 0 -6px;
+        border-radius: var(--radius-md);
+        transition: background .12s ease;
+        min-height: 52px;
+      }
+      .settings-row:hover { background: color-mix(in srgb, var(--bg-surface-2) 55%, transparent); }
+      .settings-panel .rows > .settings-row:first-child { padding-top: 10px; }
+      .settings-panel .rows > .settings-row:last-child { padding-bottom: 10px; }
+      .settings-select-wrap { position: relative; flex-shrink: 0; }
+      .settings-select-wrap::after {
+        content: "";
+        position: absolute;
+        right: 11px;
+        top: 50%;
+        width: 6px;
+        height: 6px;
+        border-right: 1.5px solid var(--fg-3);
+        border-bottom: 1.5px solid var(--fg-3);
+        transform: translateY(-65%) rotate(45deg);
+        pointer-events: none;
+      }
+      .settings-select {
+        appearance: none;
+        -webkit-appearance: none;
+        width: auto;
+        min-width: 128px;
+        padding-right: 28px;
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .settings-secret-control { display: flex; align-items: center; gap: 6px; }
+      .settings-secret-control .input { flex: 1; min-width: 0; }
+
+      /* Appearance theme cards */
+      .settings-theme-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .settings-theme-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 16px 12px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface-1);
+        color: var(--fg-2);
+        cursor: pointer;
+        font: inherit;
+        transition: background .14s ease, border-color .14s ease, color .14s ease;
+      }
+      .settings-theme-card:hover {
+        background: var(--bg-surface-2);
+        border-color: var(--border-medium);
+        color: var(--fg);
+      }
+      .settings-theme-card.active,
+      .settings-theme-card[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 8%, var(--bg-surface-0));
+        color: var(--fg);
+      }
+      .settings-theme-icon { display: inline-flex; align-items: center; justify-content: center; }
+      .settings-theme-label { font-size: 13px; font-weight: 500; }
+
+      /* Quota cards */
+      .settings-quota-grid { margin-bottom: 16px; }
+      .settings-quota-grid .stat-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      /* Tools toolbar & list */
+      .settings-tools-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .settings-tools-search { flex: 1; min-width: 0; max-width: none; }
+      .settings-pill-scroll {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+      }
+      .settings-pill-scroll::-webkit-scrollbar { display: none; }
+      .settings-pill-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+      .settings-pill-dot.on { background: #22c55e; }
+      .settings-tile-pill { display: inline-flex; align-items: center; gap: 6px; }
+      .settings-theme-preview {
+        width: 100%;
+        height: 44px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-subtle);
+        padding: 7px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      .settings-theme-preview span { display: block; height: 5px; border-radius: 99px; }
+      .settings-theme-preview span:first-child { width: 58%; }
+      .settings-theme-preview span:last-child { width: 84%; opacity: 0.55; }
+      .preview-light { background: #faf9f5; }
+      .preview-light span { background: #141413; }
+      .preview-dark { background: #262624; }
+      .preview-dark span { background: #dedcd1; }
+      .preview-system { background: linear-gradient(135deg, #faf9f5 50%, #262624 50%); }
+      .preview-system span:first-child { background: #c6613f; }
+      .preview-system span:last-child { background: #8a8880; }
+      .settings-theme-meta { display: inline-flex; align-items: center; gap: 6px; }
+      .settings-nav-tile:active { background: var(--bg-surface-3); }
+      .settings-tools-grid {
+        display: flex;
+        flex-direction: column;
+        margin-top: 12px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        background: var(--bg-surface-1);
+      }
+      .settings-tool-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--bg-surface-0);
+        transition: background .12s ease;
+      }
+      .settings-tool-row:hover { background: color-mix(in srgb, var(--bg-surface-2) 55%, var(--bg-surface-0)); }
+      .settings-tool-row:last-child { border-bottom: 0; }
+      .settings-tool-row.tool-blocked { opacity: 0.68; }
+      .settings-empty {
+        text-align: center;
+        font-size: 13px;
+        color: var(--fg-3);
+        padding: 28px 12px;
+      }
+
+      @media (max-width: 640px) {
+        .settings-panel { padding: 16px; }
+        .settings-account-hero { gap: 14px; }
+        .settings-row { padding: 12px 4px; margin: 0 -4px; }
+        .settings-select { min-width: 112px; }
+        .settings-actions-bar {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 10px;
+        }
+        .settings-actions-btns {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          width: 100%;
+        }
+        .settings-actions-btns .btn { justify-content: center; }
+        .settings-theme-grid { gap: 8px; }
+        .settings-theme-card { padding: 14px 8px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .settings-saved-chip,
+        .settings-actions-bar,
+        .settings-nav-tile,
+        .settings-nav-chevron,
+        .settings-nav-icon,
+        .settings-profile-card,
+        .settings-row,
+        .settings-theme-card,
+        .settings-tool-row {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+
+      /* Environment variables UI */
+      .env-form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .env-form-span { grid-column: 1 / -1; }
+      .env-form-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border-subtle);
+      }
+      .env-mask-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--fg-secondary);
+        cursor: pointer;
+        user-select: none;
+      }
+      .env-mask-check input { accent-color: var(--accent); width: 15px; height: 15px; }
+      .env-list {
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        background: var(--bg-surface-1);
+      }
+      .env-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        transition: background .12s ease;
+      }
+      .env-row:last-child { border-bottom: none; }
+      .env-row:hover { background: var(--bg-surface-2); }
+      .env-row-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+      .env-row-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+      .env-var-key {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fg-primary);
+      }
+      .env-scope-pill {
+        font-size: 11px;
+        font-weight: 500;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border-subtle);
+        color: var(--fg-muted);
+        background: var(--bg-surface-2);
+      }
+      .env-scope-pill.global {
+        color: var(--accent);
+        border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+      }
+      .env-var-val {
+        font-size: 12.5px;
+        color: var(--fg-secondary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-var-note { font-size: 12px; color: var(--fg-muted); }
+      .env-row-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      .env-row-actions .danger-icon:hover { color: var(--danger, #e5484d); }
+      .env-empty {
+        padding: 28px 18px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+      .env-empty-icon {
+        width: 40px; height: 40px;
+        border-radius: var(--radius-md);
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
+        display: flex; align-items: center; justify-content: center;
+        color: var(--fg-muted);
+        margin-bottom: 4px;
+      }
+      .env-empty-title { font-size: 14px; font-weight: 600; color: var(--fg-primary); }
+      .env-empty-desc { font-size: 12.5px; color: var(--fg-muted); max-width: 420px; line-height: 1.5; }
+      .env-tip-panel { background: var(--bg-surface-2); }
+      .env-tip-title { font-size: 13px; font-weight: 600; color: var(--fg-primary); }
+      .env-code-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .env-code-row span {
+        font-size: 12px;
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        background: var(--bg-surface-1);
+        border: 1px solid var(--border-subtle);
+        color: var(--fg-secondary);
+      }
+      @media (max-width: 640px) {
+        .env-form-grid { grid-template-columns: 1fr; }
+        .env-form-footer { flex-direction: column; align-items: stretch; }
+        .env-row { flex-direction: column; align-items: stretch; gap: 8px; }
+        .env-row-actions { justify-content: flex-end; }
+      }
     </style>
 
-    ${bodyBySection[section]}
+    <div class="settings-shell">
+      ${bodyBySection[section]}
+    </div>
 
     <div id="resetToolsModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="resetToolsTitle" onclick="if(event.target===this) closeResetToolsModal()">
       <div class="modal-card">
         <h3 class="modal-title" id="resetToolsTitle">Reset tool permissions?</h3>
-        <p class="modal-text">Reset all tool access overrides to their default permissions? Any custom on/off choices will be cleared.</p>
+        <p class="modal-text">All custom tool overrides will be cleared back to default.</p>
         <div class="modal-actions">
           <button type="button" class="btn" onclick="closeResetToolsModal()">Cancel</button>
-          <button type="button" id="confirmResetToolsBtn" class="btn danger" onclick="submitResetToolDefaults()">Reset tools</button>
+          <button type="button" id="confirmResetToolsBtn" class="btn danger" onclick="submitResetToolDefaults()">Reset</button>
         </div>
       </div>
     </div>
 
     <div id="deleteAccountModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="deleteAccountTitle" onclick="if(event.target===this) closeDeleteAccountModal()">
       <div class="modal-card">
-        <h3 class="modal-title" id="deleteAccountTitle">Delete account and data?</h3>
-        <p class="modal-text">This is permanent. All your API keys, OAuth authorizations and stored files will be erased.</p>
+        <h3 class="modal-title" id="deleteAccountTitle">Delete account?</h3>
+        <p class="modal-text">Your account, keys, and files will be scheduled for deletion after 30 days.</p>
         <div class="modal-body">
           <div class="field">
             <label for="deleteAccountConfirmInput">Type <strong>DELETE</strong> to confirm</label>
@@ -1057,7 +1579,7 @@ export function renderSettingsPage(params: {
         </div>
         <div class="modal-actions" style="margin-top:0;">
           <button type="button" class="btn" onclick="closeDeleteAccountModal()">Cancel</button>
-          <button type="button" id="confirmDeleteAccountBtn" class="btn danger" onclick="submitDeleteAccount()">Delete permanently</button>
+          <button type="button" id="confirmDeleteAccountBtn" class="btn danger" onclick="submitDeleteAccount()">Delete</button>
         </div>
       </div>
     </div>
@@ -1073,9 +1595,229 @@ export function renderSettingsPage(params: {
       const LOCK_SVG = '${renderSvg("lock", 15)}';
       const UNLOCK_SVG = '${renderSvg("unlock", 15)}';
 
+      // Dirty-state tracker: Save/Cancel bars remain hidden until a field differs from baseline
+      const dirtyForms = new Map();
+      let savedChipTimer = null;
+
+      function flashSavedChip() {
+        const chip = document.querySelector('.settings-saved-chip');
+        if (!chip) return;
+        chip.classList.add('is-visible');
+        if (savedChipTimer) clearTimeout(savedChipTimer);
+        savedChipTimer = setTimeout(() => chip.classList.remove('is-visible'), 2000);
+      }
+
+      function setBarVisible(barId, show) {
+        const bar = document.getElementById(barId);
+        if (!bar) return;
+        bar.hidden = !show;
+        bar.setAttribute('aria-hidden', show ? 'false' : 'true');
+      }
+
+      function updateDirtyState(key) {
+        const entry = dirtyForms.get(key);
+        if (!entry) return;
+        const isDirty = entry.ids.some(id => {
+          const el = document.getElementById(id);
+          if (!el) return false;
+          return el.value !== (el.dataset.initial || '');
+        });
+        entry.dirty = isDirty;
+        setBarVisible(entry.barId, isDirty);
+      }
+
+      function registerDirtyForm(key, barId, ids) {
+        const existing = ids.filter(id => document.getElementById(id));
+        if (!existing.length) return;
+        dirtyForms.set(key, { barId, ids: existing, dirty: false });
+        existing.forEach(id => {
+          const el = document.getElementById(id);
+          el.addEventListener('input', () => updateDirtyState(key));
+          el.addEventListener('change', () => updateDirtyState(key));
+        });
+        setBarVisible(barId, false);
+      }
+
+      function commitDirtyForm(key) {
+        const entry = dirtyForms.get(key);
+        if (!entry) return;
+        entry.ids.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.dataset.initial = el.value;
+        });
+        entry.dirty = false;
+        setBarVisible(entry.barId, false);
+      }
+
+      function revertDirtyForm(key) {
+        const entry = dirtyForms.get(key);
+        if (!entry) return;
+        entry.ids.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.value = el.dataset.initial || '';
+        });
+        entry.dirty = false;
+        setBarVisible(entry.barId, false);
+      }
+
+      function anyDirtyForm() {
+        for (const entry of dirtyForms.values()) {
+          if (entry.dirty) return true;
+        }
+        const gh = document.getElementById('settingsGithubInput');
+        const rn = document.getElementById('settingsRenderInput');
+        if ((gh && gh.dataset.editing === 'true') || (rn && rn.dataset.editing === 'true')) {
+          return true;
+        }
+        return false;
+      }
+
+      window.addEventListener('beforeunload', (e) => {
+        if (anyDirtyForm()) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
+
+      function setBtnBusy(id, busy, busyText, idleText) {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.disabled = busy;
+        btn.textContent = busy ? busyText : idleText;
+      }
+
+      // Theme card active state sync
+      function syncThemeCards() {
+        const cards = document.querySelectorAll('.settings-theme-card[data-theme-mode]');
+        if (!cards.length) return;
+        let active = 'system';
+        try {
+          active = localStorage.getItem('krix-theme-mode') || localStorage.getItem('theme') || 'system';
+        } catch (e) {}
+        cards.forEach(card => {
+          const isMatch = card.getAttribute('data-theme-mode') === active;
+          card.classList.toggle('active', isMatch);
+          card.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+        });
+      }
+
+      document.querySelectorAll('.settings-theme-card[data-theme-mode]').forEach(card => {
+        card.addEventListener('click', () => {
+          const mode = card.getAttribute('data-theme-mode') || 'system';
+          document.querySelectorAll('.settings-theme-card[data-theme-mode]').forEach(c => {
+            const on = c.getAttribute('data-theme-mode') === mode;
+            c.classList.toggle('active', on);
+            c.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+        });
+      });
+
+
+      function toggleEnvInputMask() {
+        const inp = document.getElementById('envVarValue');
+        if (!inp) return;
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      }
+      function toggleEnvRowReveal(btn) {
+        const row = btn.closest('.env-row');
+        const valEl = row?.querySelector('.env-var-val');
+        if (!valEl) return;
+        const shown = valEl.dataset.revealed === 'true';
+        valEl.textContent = shown ? (valEl.dataset.masked || '') : (valEl.dataset.secret || '');
+        valEl.dataset.revealed = shown ? 'false' : 'true';
+      }
+      async function copyEnvRowValue(btn) {
+        const row = btn.closest('.env-row');
+        const valEl = row?.querySelector('.env-var-val');
+        const secret = valEl?.dataset.secret || '';
+        try {
+          await navigator.clipboard.writeText(secret);
+          if (window.showToast) window.showToast('Value copied', 'success');
+        } catch {
+          if (window.showToast) window.showToast('Copy failed', 'error');
+        }
+      }
+      function editGlobalEnvVar(btn) {
+        const nameEl = document.getElementById('envVarName');
+        const valEl = document.getElementById('envVarValue');
+        const noteEl = document.getElementById('envVarNote');
+        const secEl = document.getElementById('envVarSecret');
+        const titleEl = document.getElementById('envFormTitle');
+        const saveBtn = document.getElementById('saveEnvVarBtn');
+        const cancelBtn = document.getElementById('cancelEnvEditBtn');
+        if (!nameEl || !valEl) return;
+        nameEl.value = btn.dataset.name || '';
+        valEl.value = btn.dataset.value || '';
+        if (noteEl) noteEl.value = btn.dataset.note || '';
+        if (secEl) secEl.checked = btn.dataset.secret !== 'false';
+        if (titleEl) titleEl.textContent = 'Edit global variable';
+        if (saveBtn) saveBtn.textContent = 'Save variable';
+        if (cancelBtn) cancelBtn.hidden = false;
+        nameEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        valEl.focus();
+      }
+      function cancelGlobalEnvEdit() {
+        const nameEl = document.getElementById('envVarName');
+        const valEl = document.getElementById('envVarValue');
+        const noteEl = document.getElementById('envVarNote');
+        const secEl = document.getElementById('envVarSecret');
+        const titleEl = document.getElementById('envFormTitle');
+        const saveBtn = document.getElementById('saveEnvVarBtn');
+        const cancelBtn = document.getElementById('cancelEnvEditBtn');
+        if (nameEl) nameEl.value = '';
+        if (valEl) { valEl.value = ''; valEl.type = 'password'; }
+        if (noteEl) noteEl.value = '';
+        if (secEl) secEl.checked = true;
+        if (titleEl) titleEl.textContent = 'Add global variable';
+        if (saveBtn) saveBtn.textContent = 'Add variable';
+        if (cancelBtn) cancelBtn.hidden = true;
+      }
+      async function saveGlobalEnvVar() {
+        const name = (document.getElementById('envVarName')?.value || '').trim();
+        const value = document.getElementById('envVarValue')?.value ?? '';
+        const note = (document.getElementById('envVarNote')?.value || '').trim();
+        const secret = Boolean(document.getElementById('envVarSecret')?.checked);
+        if (!name) {
+          if (window.showToast) window.showToast('Enter a variable name', 'error');
+          return;
+        }
+        setBtnBusy('saveEnvVarBtn', true, 'Saving...', 'Save variable');
+        try {
+          const res = await fetch('/settings/api/env-vars', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'global', keyId: activeKeyId, name, value, secret, note })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to save variable');
+          flashSavedChip();
+          if (window.showToast) window.showToast('Saved ' + name, 'success');
+          setTimeout(() => window.location.reload(), 250);
+        } catch (err) {
+          if (window.showToast) window.showToast(err.message, 'error');
+          setBtnBusy('saveEnvVarBtn', false, 'Saving...', 'Save variable');
+        }
+      }
+      async function deleteGlobalEnvVar(name) {
+        try {
+          const res = await fetch('/settings/api/env-vars', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'global', keyId: activeKeyId, name })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to delete variable');
+          if (window.showToast) window.showToast('Deleted ' + name, 'success');
+          setTimeout(() => window.location.reload(), 200);
+        } catch (err) {
+          if (window.showToast) window.showToast(err.message, 'error');
+        }
+      }
+
       async function saveAccountProfile() {
         const input = document.getElementById('accountDisplayName');
         const displayName = input ? input.value.trim() : '';
+        setBtnBusy('saveAccountProfileBtn', true, 'Saving...', 'Save profile');
         try {
           const res = await fetch('/settings/api/account/profile', {
             method: 'POST',
@@ -1084,44 +1826,16 @@ export function renderSettingsPage(params: {
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Failed to save profile');
-          if (window.showToast) window.showToast('Profile updated', 'success');
+          commitDirtyForm('accountProfile');
+          flashSavedChip();
+          if (window.showToast) window.showToast('Profile saved', 'success');
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
+        } finally {
+          setBtnBusy('saveAccountProfileBtn', false, 'Saving...', 'Save profile');
         }
       }
-
-      async function linkGithubAccount() {
-        const pat = (document.getElementById('linkGithubPat')?.value || '').trim();
-        const alias = (document.getElementById('linkGithubAlias')?.value || '').trim();
-        try {
-          const res = await fetch('/settings/api/account/github-link', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ keyId: activeKeyId, token: pat || undefined, alias })
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to link GitHub');
-          if (window.showToast) window.showToast('GitHub linked as @' + (data.username || alias || 'linked'), 'success');
-          setTimeout(() => window.location.reload(), 350);
-        } catch (err) {
-          if (window.showToast) window.showToast(err.message, 'error');
-        }
-      }
-
-      async function unlinkGithubAccount() {
-        try {
-          const res = await fetch('/settings/api/account/github-link', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ keyId: activeKeyId })
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to unlink GitHub');
-          if (window.showToast) window.showToast('GitHub unlinked', 'success');
-          setTimeout(() => window.location.reload(), 350);
-        } catch (err) {
-          if (window.showToast) window.showToast(err.message, 'error');
-        }
+      function cancelAccountProfile() { revertDirtyForm('accountProfile'); }
       }
 
       async function updateSecurityToggle(field, value) {
@@ -1134,8 +1848,9 @@ export function renderSettingsPage(params: {
             body: JSON.stringify(payload)
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to update security policy');
-          if (window.showToast) window.showToast('Security setting updated', 'success');
+          if (!res.ok) throw new Error(data.error || 'Failed to save');
+          flashSavedChip();
+          if (window.showToast) window.showToast('Saved', 'success');
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
         }
@@ -1144,6 +1859,7 @@ export function renderSettingsPage(params: {
       async function saveSecurityIdentitySettings() {
         const githubAlias = (document.getElementById('secGithubAlias')?.value || '').trim();
         const githubHost = (document.getElementById('secGithubHost')?.value || '').trim();
+        setBtnBusy('saveGithubHostBtn', true, 'Saving...', 'Save changes');
         try {
           const res = await fetch('/settings/api/security-policy', {
             method: 'POST',
@@ -1151,26 +1867,17 @@ export function renderSettingsPage(params: {
             body: JSON.stringify({ keyId: activeKeyId, githubAlias, githubHost })
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to save identity settings');
-          if (window.showToast) window.showToast('Sandbox identity & host saved', 'success');
+          if (!res.ok) throw new Error(data.error || 'Failed to save');
+          commitDirtyForm('githubHost');
+          flashSavedChip();
+          if (window.showToast) window.showToast('Saved', 'success');
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
+        } finally {
+          setBtnBusy('saveGithubHostBtn', false, 'Saving...', 'Save changes');
         }
       }
-
-      function filterSettingsHub(query) {
-        const terms = String(query || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
-        document.querySelectorAll('.settings-tile-group').forEach(group => {
-          let anyVisible = false;
-          group.querySelectorAll('.settings-nav-tile').forEach(tile => {
-            const hay = (tile.textContent + ' ' + (tile.getAttribute('data-keywords') || '')).toLowerCase();
-            const show = terms.every(t => hay.indexOf(t) !== -1);
-            tile.style.display = show ? '' : 'none';
-            if (show) anyVisible = true;
-          });
-          group.style.display = anyVisible ? '' : 'none';
-        });
-      }
+      function cancelGithubHostSettings() { revertDirtyForm('githubHost'); }
 
       async function postUserPreference(patch, toastMsg) {
         try {
@@ -1180,8 +1887,9 @@ export function renderSettingsPage(params: {
             body: JSON.stringify(Object.assign({ keyId: activeKeyId }, patch))
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to save preference');
-          if (window.showToast) window.showToast(toastMsg || 'Preference saved', 'success');
+          if (!res.ok) throw new Error(data.error || 'Failed to save');
+          flashSavedChip();
+          if (window.showToast) window.showToast(toastMsg || 'Saved', 'success');
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
         }
@@ -1193,7 +1901,7 @@ export function renderSettingsPage(params: {
         }
         const patch = {};
         patch[field] = Boolean(value);
-        postUserPreference(patch, 'Preference updated');
+        postUserPreference(patch, 'Saved');
       }
 
       function updatePrefValue(field, value, storageKey) {
@@ -1202,7 +1910,7 @@ export function renderSettingsPage(params: {
         }
         const patch = {};
         patch[field] = value;
-        postUserPreference(patch, 'Preference updated');
+        postUserPreference(patch, 'Saved');
       }
 
       function updateLiveUiToggle(field, className, checked) {
@@ -1210,10 +1918,10 @@ export function renderSettingsPage(params: {
         try { localStorage.setItem(className, checked ? 'true' : 'false'); } catch (e) {}
         const patch = {};
         patch[field] = Boolean(checked);
-        postUserPreference(patch, 'Interface updated');
+        postUserPreference(patch, 'Saved');
       }
 
-      async function postWorkspaceConfig(patch, toastMsg) {
+      async function postWorkspaceConfig(patch, toastMsg, onDone) {
         try {
           const res = await fetch('/settings/api/workspace-config', {
             method: 'POST',
@@ -1221,8 +1929,10 @@ export function renderSettingsPage(params: {
             body: JSON.stringify(Object.assign({ keyId: activeKeyId }, patch))
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to update workspace settings');
-          if (window.showToast) window.showToast(toastMsg || 'Workspace setting saved', 'success');
+          if (!res.ok) throw new Error(data.error || 'Failed to save');
+          if (onDone) onDone();
+          flashSavedChip();
+          if (window.showToast) window.showToast(toastMsg || 'Saved', 'success');
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
         }
@@ -1231,21 +1941,28 @@ export function renderSettingsPage(params: {
       function updateWorkspaceToggle(field, value) {
         const patch = {};
         patch[field] = Boolean(value);
-        postWorkspaceConfig(patch, 'Workspace preference updated');
+        postWorkspaceConfig(patch, 'Saved');
       }
 
       function updateWorkspaceNumber(field, value) {
         const patch = {};
         patch[field] = Number(value);
-        postWorkspaceConfig(patch, 'Workspace default updated');
+        postWorkspaceConfig(patch, 'Saved');
       }
 
-      function saveWorkspaceGitDefaults() {
+      async function saveWorkspaceGitDefaults() {
         const gitAuthorName = (document.getElementById('wsGitAuthorName')?.value || '').trim();
         const gitAuthorEmail = (document.getElementById('wsGitAuthorEmail')?.value || '').trim();
         const defaultGitBranch = (document.getElementById('wsDefaultGitBranch')?.value || '').trim();
-        postWorkspaceConfig({ gitAuthorName, gitAuthorEmail, defaultGitBranch }, 'Git defaults saved');
+        setBtnBusy('saveWorkspaceGitBtn', true, 'Saving...', 'Save changes');
+        await postWorkspaceConfig(
+          { gitAuthorName, gitAuthorEmail, defaultGitBranch },
+          'Saved',
+          () => commitDirtyForm('workspaceGit')
+        );
+        setBtnBusy('saveWorkspaceGitBtn', false, 'Saving...', 'Save changes');
       }
+      function cancelWorkspaceGitDefaults() { revertDirtyForm('workspaceGit'); }
 
       async function toggleGlobalLock() {
         const btn = document.getElementById('globalLockBtn');
@@ -1258,12 +1975,16 @@ export function renderSettingsPage(params: {
             body: JSON.stringify({ locked: nextLocked })
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to update lock');
+          if (!res.ok) throw new Error(data.error || 'Failed to update');
           btn.dataset.locked = nextLocked ? 'true' : 'false';
-          btn.innerHTML = (nextLocked ? UNLOCK_SVG : LOCK_SVG) + '<span>' + (nextLocked ? 'Unlock changes' : 'Lock changes') + '</span>';
+          btn.innerHTML = (nextLocked ? UNLOCK_SVG : LOCK_SVG) + '<span>' + (nextLocked ? 'Unlock' : 'Lock') + '</span>';
           const badge = document.getElementById('globalLockBadge');
-          if (badge) badge.textContent = nextLocked ? 'Locked' : 'Unlocked';
-          if (window.showToast) window.showToast(nextLocked ? 'Global tool changes locked' : 'Global tool changes unlocked', 'success');
+          if (badge) {
+            badge.textContent = nextLocked ? 'Locked' : 'Unlocked';
+            badge.classList.toggle('success', nextLocked);
+          }
+          flashSavedChip();
+          if (window.showToast) window.showToast(nextLocked ? 'Locked' : 'Unlocked', 'success');
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
         }
@@ -1285,10 +2006,7 @@ export function renderSettingsPage(params: {
           el.removeAttribute('tabindex');
           el.value = el.dataset.secret || '';
           el.focus();
-          const saveBtn = document.getElementById('settingsSaveCredentialsBtn');
-          const cancelBtn = document.getElementById('settingsCancelCredentialsBtn');
-          if (saveBtn) saveBtn.style.display = '';
-          if (cancelBtn) cancelBtn.style.display = '';
+          setBarVisible('credentialsTokenActions', true);
         }
       }
 
@@ -1302,10 +2020,7 @@ export function renderSettingsPage(params: {
           el.tabIndex = -1;
           el.value = el.dataset.masked || '';
         });
-        const saveBtn = document.getElementById('settingsSaveCredentialsBtn');
-        const cancelBtn = document.getElementById('settingsCancelCredentialsBtn');
-        if (saveBtn) saveBtn.style.display = 'none';
-        if (cancelBtn) cancelBtn.style.display = 'none';
+        setBarVisible('credentialsTokenActions', false);
       }
 
       async function saveSettingsCredentials() {
@@ -1314,6 +2029,7 @@ export function renderSettingsPage(params: {
         const body = { keyId: activeKeyId };
         if (ghEl && ghEl.dataset.editing === 'true') body.githubToken = ghEl.value.trim();
         if (rnEl && rnEl.dataset.editing === 'true') body.renderToken = rnEl.value.trim();
+        setBtnBusy('settingsSaveCredentialsBtn', true, 'Saving...', 'Save tokens');
         try {
           const res = await fetch('/settings/api/credentials', {
             method: 'POST',
@@ -1321,11 +2037,15 @@ export function renderSettingsPage(params: {
             body: JSON.stringify(body)
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to save credentials');
-          if (window.showToast) window.showToast('Credentials encrypted and saved', 'success');
-          setTimeout(() => window.location.reload(), 300);
+          if (!res.ok) throw new Error(data.error || 'Failed to save');
+          if (ghEl) ghEl.dataset.editing = 'false';
+          if (rnEl) rnEl.dataset.editing = 'false';
+          setBarVisible('credentialsTokenActions', false);
+          if (window.showToast) window.showToast('Credentials saved', 'success');
+          setTimeout(() => window.location.reload(), 250);
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
+          setBtnBusy('settingsSaveCredentialsBtn', false, 'Saving...', 'Save tokens');
         }
       }
 
@@ -1340,6 +2060,13 @@ export function renderSettingsPage(params: {
           const qOk = !q || name.includes(q) || cat.toLowerCase().includes(q);
           return catOk && qOk;
         });
+        const countEl = document.getElementById('settingsToolsCount');
+        if (countEl) countEl.textContent = matched.length + (matched.length === 1 ? ' tool' : ' tools');
+        const emptyEl = document.getElementById('settingsToolsEmpty');
+        const gridEl = document.getElementById('settingsToolsGrid');
+        if (emptyEl) emptyEl.hidden = matched.length > 0;
+        if (gridEl) gridEl.hidden = matched.length === 0;
+
         const pageSize = getSettingsToolsPageSize();
         const totalPages = Math.max(1, Math.ceil(matched.length / pageSize));
         if (currentSettingsToolsPage > totalPages) currentSettingsToolsPage = totalPages;
@@ -1372,7 +2099,8 @@ export function renderSettingsPage(params: {
             body: JSON.stringify({ keyId: activeKeyId, toolName, enabled })
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to update tool permission');
+          if (!res.ok) throw new Error(data.error || 'Failed to update');
+          flashSavedChip();
           if (window.showToast) window.showToast(toolName + (enabled ? ' enabled' : ' disabled'), 'success');
         } catch (err) {
           if (checkbox) checkbox.checked = !enabled;
@@ -1380,8 +2108,8 @@ export function renderSettingsPage(params: {
         }
       }
 
-      function resetToolDefaults() { const m = document.getElementById('resetToolsModal'); if (m) m.hidden = false; }
-      function closeResetToolsModal() { const m = document.getElementById('resetToolsModal'); if (m) m.hidden = true; }
+      function resetToolDefaults() { const m = document.getElementById('resetToolsModal'); if (m) { m.hidden = false; m.style.display = 'flex'; } }
+      function closeResetToolsModal() { const m = document.getElementById('resetToolsModal'); if (m) { m.hidden = true; m.style.display = 'none'; } }
       async function submitResetToolDefaults() {
         try {
           const res = await fetch('/settings/api/tools/reset', {
@@ -1389,7 +2117,7 @@ export function renderSettingsPage(params: {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ keyId: activeKeyId })
           });
-          if (!res.ok) throw new Error('Failed to reset tools');
+          if (!res.ok) throw new Error('Failed to reset');
           window.location.reload();
         } catch (err) {
           if (window.showToast) window.showToast(err.message, 'error');
@@ -1409,7 +2137,7 @@ export function renderSettingsPage(params: {
       async function submitDeleteAccount() {
         const input = document.getElementById('deleteAccountConfirmInput');
         if (!input || input.value.trim() !== 'DELETE') {
-          if (window.showToast) window.showToast('Please type DELETE to confirm', 'error');
+          if (window.showToast) window.showToast('Type DELETE to confirm', 'error');
           return;
         }
         const btn = document.getElementById('confirmDeleteAccountBtn');
@@ -1417,23 +2145,49 @@ export function renderSettingsPage(params: {
         try {
           const res = await fetch('/api/account/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'DELETE' }) });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok || data.error) throw new Error(data.error || 'Failed to request account deletion');
+          if (!res.ok || data.error) throw new Error(data.error || 'Failed to delete account');
           if (window.showToast) window.showToast(data.message || 'Account deletion scheduled', 'success');
           window.location.href = '/';
         } catch (err) {
-          if (btn) { btn.disabled = false; btn.textContent = 'Delete permanently'; }
+          if (btn) { btn.disabled = false; btn.textContent = 'Delete'; }
           if (window.showToast) window.showToast(err.message, 'error');
         }
       }
 
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeResetToolsModal();
+          closeDeleteAccountModal();
+        }
+      });
+
+      // Initialize dirty-state tracking across editable forms
+      registerDirtyForm('accountProfile', 'accountProfileActions', ['accountDisplayName']);
+      registerDirtyForm('githubHost', 'githubHostActions', ['secGithubAlias', 'secGithubHost']);
+      registerDirtyForm('workspaceGit', 'workspaceGitActions', ['wsGitAuthorName', 'wsGitAuthorEmail', 'wsDefaultGitBranch']);
+      syncThemeCards();
       if (document.getElementById('settingsToolsGrid')) {
         applyToolFilters();
       }
     </script>
   `;
 
+  const titles: Record<SettingsSection, string> = {
+    hub: "Settings",
+    account: "Settings · Account",
+    credentials: "Settings · Credentials",
+    security: "Settings · Permissions & safety",
+    workspace: "Settings · Workspace defaults",
+    agent: "Settings · AI & MCP",
+    git: "Settings · Git & GitHub",
+    experience: "Settings · Interface",
+    tools: "Settings · Tool permissions",
+    quota: "Settings · Resource quota",
+    appearance: "Settings · Appearance & alerts",
+  };
+
   return renderPageShell({
-    title: section === "hub" ? "Settings · Krix" : `Settings · ${section.charAt(0).toUpperCase() + section.slice(1)} · Krix`,
+    title: titles[section] || "Settings",
     activeTab: "settings",
     owner: params.owner,
     content,

@@ -1,4 +1,11 @@
 import { validateDisplayName } from "./nameRules.js";
+import {
+  createFastCompressionMiddleware,
+  createMemoryAdmissionMiddleware,
+  getMemorySnapshot,
+  getV8HeapLimitMB,
+  startMemoryGovernor,
+} from "./runtimeOptimizer.js";
 import express, { NextFunction, Request, Response } from "express";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -55,8 +62,10 @@ import {
 import {
   getUserAccount,
   updateUserProfile,
+  upsertKeyEnvVar,
+  deleteKeyEnvVar,
+  getResolvedSandboxEnvVars,
   linkUserGithubAccount,
-  unlinkUserGithubAccount,
   updateSecurityPolicy,
   updateWorkspaceConfig,
   updateUserPreferences,
@@ -129,6 +138,9 @@ import {
 import {
   browserOriginGuard,
   createSecurityAuditMiddleware,
+  createSiteCspMiddleware,
+  exploitProbeGuard,
+  prototypePollutionGuard,
   validateProductionSecurityConfig,
 } from "./securityControls.js";
 import { createLimiter, rateLimitMiddleware, clientIp } from "./rateLimit.js";
@@ -806,6 +818,12 @@ function createMasterServer(
     isolateToken: keySettings?.sandboxTokenIsolation !== false,
     githubHost: rawGhHost || undefined,
     workspaceConfig: {
+      keyId: keySettings?.keyId || "primary-key",
+      email: keySettings?.email || "",
+      envVars: getResolvedSandboxEnvVars(
+        keySettings?.keyId || "primary-key",
+        keySettings?.email || "",
+      ),
       ghCliProxyShim: keySettings?.ghCliProxyShim !== false,
       defaultExecTimeoutSec: keySettings?.defaultExecTimeoutSec,
       defaultPersistentShell: keySettings?.defaultPersistentShell,
@@ -988,7 +1006,14 @@ app.use(
 );
 
 // Browser CSRF/origin protection and metadata-only security audit trail.
+app.use(createMemoryAdmissionMiddleware());
+app.use(createFastCompressionMiddleware());
 app.use(browserOriginGuard);
+app.use(prototypePollutionGuard);
+// Parse JSON bodies early on management routes so prototypePollutionGuard inspects them
+// before any route handler runs (binary uploads & /mcp larger limits are unaffected).
+const safeJsonGuard = [express.json({ limit: "1mb" }), prototypePollutionGuard];
+app.use(["/api", "/settings/api", "/store", "/upload"], ...safeJsonGuard);
 app.use(createSecurityAuditMiddleware(getMongoDb));
 
 // Return the 404 page when a human browser directly navigates (GET Accept: text/html)
@@ -1064,7 +1089,11 @@ app.use((req: Request, res: Response, next: NextFunction): void => {
 });
 
 app.get("/healthz", (_req, res) => {
-  res.json({ ok: true });
+  res.json({
+    ok: true,
+    memory: getMemorySnapshot(),
+    v8HeapLimitMB: getV8HeapLimitMB(),
+  });
 });
 
 registerFileRoutes(app);
@@ -2642,9 +2671,13 @@ app.get("/api/settings", async (req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   const sandboxAllowed = isSandboxAllowedOnServer();
+  const rawSection = typeof req.query.section === "string" ? req.query.section.trim().toLowerCase() : "hub";
+  const validSections = new Set(["hub", "identity", "credentials", "env", "tools", "controls"]);
+  const section = (validSections.has(rawSection) ? rawSection : "hub") as any;
   res.send(
     renderApiKeySettingsPage({
       base,
+      section,
       isOwner: isOwnerEmail(owner.email),
       owner,
       key: keyForPage,
@@ -3521,6 +3554,7 @@ const VALID_SETTINGS_SECTIONS = new Set([
   "hub",
   "account",
   "credentials",
+  "env",
   "security",
   "workspace",
   "agent",
@@ -3718,66 +3752,70 @@ app.post("/settings/api/account/profile", express.json(), async (req, res) => {
   res.json({ ok: true, displayName: updated.displayName });
 });
 
-app.post("/settings/api/account/github-link", express.json(), async (req, res) => {
+
+app.post("/settings/api/env-vars", express.json(), async (req, res) => {
   const owner = parseOwnerCookie(req);
   if (!owner) {
     res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
     return;
   }
-  const { keyId, token, alias } = req.body || {};
+  const { scope, keyId, name, value, secret, note } = req.body || {};
+  const wsKeyId = getWorkspaceKeyIdForEmail(owner.email);
   const targetKeyId =
-    typeof keyId === "string" && keyId.trim()
-      ? keyId.trim()
-      : getWorkspaceKeyIdForEmail(owner.email);
-  const existingKs = getKeySettings(targetKeyId);
-  const effectiveToken =
-    typeof token === "string" && token.trim()
-      ? token.trim()
-      : existingKs.customGitHubToken || "";
+    scope === "global" || !keyId || typeof keyId !== "string" || !keyId.trim()
+      ? wsKeyId
+      : keyId.trim();
 
-  if (!effectiveToken) {
-    res.status(400).json({ ok: false, error: "Provide a GitHub Personal Access Token to link." });
+  if (
+    targetKeyId !== wsKeyId &&
+    !userOwnsKey(owner.email, targetKeyId) &&
+    !(isOwnerEmail(owner.email) && targetKeyId === "primary-key")
+  ) {
+    res.status(403).json({ ok: false, error: "You do not have permission to edit this key." });
     return;
   }
 
-  let username = typeof alias === "string" && alias.trim() ? alias.trim() : "";
-  try {
-    const verifyClient = new Octokit({ auth: effectiveToken });
-    const me = await verifyClient.users.getAuthenticated();
-    if (me.data?.login) username = me.data.login;
-  } catch (err: any) {
-    res.status(400).json({
-      ok: false,
-      error: "GitHub token verification failed: " + (err?.message || "Invalid token"),
-    });
-    return;
-  }
-
-  const scopes = (await inspectClassicPatScopes(effectiveToken)) || [];
-  if (typeof token === "string" && token.trim()) {
-    updateKeyCredentials(targetKeyId, owner.email, effectiveToken);
-  }
-  updateSecurityPolicy(
-    targetKeyId,
-    { githubAlias: (typeof alias === "string" && alias.trim()) || username },
-    owner.email,
-  );
-  linkUserGithubAccount(owner.email, {
-    username,
-    alias: (typeof alias === "string" && alias.trim()) || username,
-    scopes,
+  const result = upsertKeyEnvVar(targetKeyId, owner.email, {
+    name: String(name || ""),
+    value: typeof value === "string" ? value : "",
+    secret: secret !== false,
+    note: typeof note === "string" ? note : "",
   });
-  res.json({ ok: true, username, scopes });
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.error || "Invalid environment variable." });
+    return;
+  }
+  res.json({ ok: true, count: result.vars?.length || 0 });
 });
 
-app.delete("/settings/api/account/github-link", express.json(), async (req, res) => {
+app.delete("/settings/api/env-vars", express.json(), async (req, res) => {
   const owner = parseOwnerCookie(req);
   if (!owner) {
     res.status(401).json({ ok: false, error: "Unauthorized. Please sign in." });
     return;
   }
-  unlinkUserGithubAccount(owner.email);
-  res.json({ ok: true });
+  const { scope, keyId, name } = req.body || {};
+  const wsKeyId = getWorkspaceKeyIdForEmail(owner.email);
+  const targetKeyId =
+    scope === "global" || !keyId || typeof keyId !== "string" || !keyId.trim()
+      ? wsKeyId
+      : keyId.trim();
+
+  if (
+    targetKeyId !== wsKeyId &&
+    !userOwnsKey(owner.email, targetKeyId) &&
+    !(isOwnerEmail(owner.email) && targetKeyId === "primary-key")
+  ) {
+    res.status(403).json({ ok: false, error: "You do not have permission to edit this key." });
+    return;
+  }
+
+  const result = deleteKeyEnvVar(targetKeyId, owner.email, String(name || ""));
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.error || "Failed to delete variable." });
+    return;
+  }
+  res.json({ ok: true, count: result.vars?.length || 0 });
 });
 
 app.post("/settings/api/security-policy", express.json(), async (req, res) => {
@@ -5253,7 +5291,11 @@ async function startServer(): Promise<void> {
     const inactivityTimer = setInterval(runInactivitySweep, 6 * 60 * 60 * 1000);
     inactivityTimer.unref();
   });
+  startMemoryGovernor();
   server.requestTimeout = 120_000;
+  server.keepAliveTimeout = 61_000;
+  server.headersTimeout = 65_000;
+  server.maxRequestsPerSocket = 1000;
   server.headersTimeout = 30_000;
   server.keepAliveTimeout = 65_000;
 }

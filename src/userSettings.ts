@@ -47,6 +47,14 @@ export interface UserQuotaConfig {
 
 export type ToolRiskLevel = "safe" | "low" | "moderate" | "high" | "critical";
 
+export interface SandboxEnvVar {
+  name: string;
+  value: string;
+  secret?: boolean;
+  note?: string;
+  updatedAt: number;
+}
+
 export interface KeySettings {
   keyId: string;
   email: string;
@@ -72,6 +80,8 @@ export interface KeySettings {
   autoExcludeUploadFromGit?: boolean;
   /** Friendly, non-destructive AI/MCP, Git/GitHub, and UI preferences */
   preferences?: UserPreferences;
+  /** Encrypted-at-rest environment variables injected into sandbox commands */
+  envVars?: SandboxEnvVar[];
   sandboxId: string;
   enabledTools?: string[];
   disabledTools?: string[];
@@ -124,6 +134,33 @@ function decryptStoredSecret(envelope?: string): string | undefined {
   if (!envelope) return undefined;
   return decryptSecretEnvelope(envelope, "credentials");
 }
+
+function encryptEnvVars(vars?: SandboxEnvVar[]): string | undefined {
+  if (!Array.isArray(vars) || vars.length === 0) return undefined;
+  return encryptStoredSecret(JSON.stringify(vars));
+}
+
+function decryptEnvVars(envelope?: string): SandboxEnvVar[] | undefined {
+  if (!envelope) return undefined;
+  try {
+    const raw = decryptStoredSecret(envelope);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed
+      .filter((x: any) => x && typeof x.name === "string" && typeof x.value === "string")
+      .map((x: any) => ({
+        name: String(x.name),
+        value: String(x.value),
+        secret: x.secret !== false,
+        note: typeof x.note === "string" ? x.note : "",
+        updatedAt: Number(x.updatedAt) || Date.now(),
+      }));
+  } catch {
+    return undefined;
+  }
+}
+
 
 /**
  * Distribute quotas: Owner receives standard/full limits;
@@ -783,8 +820,12 @@ export function saveSettingsToDisk(): void {
         const persisted: Record<string, any> = { ...settings };
         delete persisted.customGitHubToken;
         delete persisted.customRenderToken;
+        delete persisted.envVars;
         const githubEncrypted = encryptStoredSecret(settings.customGitHubToken);
         const renderEncrypted = encryptStoredSecret(settings.customRenderToken);
+        const envVarsEncrypted = encryptEnvVars(settings.envVars);
+        if (envVarsEncrypted) persisted.envVarsEncrypted = envVarsEncrypted;
+        else delete persisted.envVarsEncrypted;
         if (githubEncrypted)
           persisted.customGitHubTokenEncrypted = githubEncrypted;
         else delete persisted.customGitHubTokenEncrypted;
@@ -825,8 +866,13 @@ function loadSettingsFromDisk(): void {
           settings.customRenderToken =
             settings.customRenderToken ||
             decryptStoredSecret(settings.customRenderTokenEncrypted);
+          settings.envVars =
+            Array.isArray(settings.envVars)
+              ? settings.envVars
+              : decryptEnvVars(settings.envVarsEncrypted);
           delete settings.customGitHubTokenEncrypted;
           delete settings.customRenderTokenEncrypted;
+          delete settings.envVarsEncrypted;
           normalizeLegacyToolOverrides(settings);
           keySettingsMap.set(keyId, settings);
           if (settings.customGitHubToken)
@@ -1032,6 +1078,7 @@ export async function syncKeySettingsToMongo(
     };
     delete persisted.customGitHubToken;
     delete persisted.customRenderToken;
+    delete persisted.envVars;
     if (settings.lockGlobalEnables !== true) delete persisted.lockGlobalEnables;
     if (typeof settings.acceptGlobalEnables !== "boolean")
       delete persisted.acceptGlobalEnables;
@@ -1051,8 +1098,10 @@ export async function syncKeySettingsToMongo(
         $unset: {
           customGitHubToken: "",
           customRenderToken: "",
+          envVars: "",
           ...(githubEncrypted ? {} : { customGitHubTokenEncrypted: "" }),
           ...(renderEncrypted ? {} : { customRenderTokenEncrypted: "" }),
+          ...(envVarsEncrypted ? {} : { envVarsEncrypted: "" }),
           // Optional switches are deleted from the object when cleared; $set alone would leave
           // the old value in Mongo and it would come back after a restart.
           ...(settings.lockGlobalEnables === true ? {} : { lockGlobalEnables: "" }),
@@ -1120,6 +1169,9 @@ export async function loadSettingsFromMongo(): Promise<void> {
           customRenderToken:
             d.customRenderToken ||
             decryptStoredSecret(d.customRenderTokenEncrypted),
+          envVars: Array.isArray(d.envVars)
+            ? d.envVars
+            : decryptEnvVars(d.envVarsEncrypted),
           sandboxId:
             d.sandboxId || generateSandboxId(d.keyId, d.role === "owner"),
           enabledTools: Array.isArray(d.enabledTools) ? d.enabledTools : [],
@@ -1408,4 +1460,161 @@ export function updateUserPreferences(
   saveSettingsToDisk();
   syncKeySettingsToMongo(current).catch(() => {});
   return current;
+}
+
+
+// ── Sandbox Environment Variables (Global & Per-Key, Encrypted at Rest) ─────
+
+const RESERVED_ENV_VAR_NAMES = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "PWD",
+  "OLDPWD",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "NODE_OPTIONS",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "UV_THREADPOOL_SIZE",
+  "MALLOC_ARENA_MAX",
+  "KEY_ENCRYPTION_SECRET",
+  "SESSION_SECRET",
+  "AUDIT_HASH_SECRET",
+  "MONGODB_URI",
+  "MONGO_URL",
+  "DATABASE_URL",
+  "MCP_API_KEY",
+  "GOOGLE_CLIENT_SECRET",
+  "SMTP_PASS",
+  "GMAIL_REFRESH_TOKEN",
+  "GMAIL_CLIENT_SECRET",
+  "SANDBOX_UID",
+  "SANDBOX_GID",
+  "KRIX_CRED_PROXY_URL",
+  "KRIX_RAM_LIMIT_MB",
+]);
+
+const MAX_ENV_VARS_PER_SCOPE = 50;
+const MAX_ENV_VALUE_CHARS = 16_384;
+
+export function sanitizeEnvVarName(raw: unknown): { name?: string; error?: string } {
+  if (typeof raw !== "string") return { error: "Variable name is required." };
+  const name = raw.trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)) {
+    return {
+      error: "Name must start with a letter or underscore and use only letters, digits, and underscores (max 64 chars).",
+    };
+  }
+  if (RESERVED_ENV_VAR_NAMES.has(name.toUpperCase())) {
+    return { error: `"${name}" is a reserved system variable and cannot be overridden.` };
+  }
+  return { name };
+}
+
+export function upsertKeyEnvVar(
+  keyId: string,
+  email: string,
+  entry: { name: string; value: string; secret?: boolean; note?: string },
+): { ok: boolean; error?: string; vars?: SandboxEnvVar[] } {
+  const check = sanitizeEnvVarName(entry.name);
+  if (!check.name) return { ok: false, error: check.error };
+
+  const val = typeof entry.value === "string" ? entry.value : "";
+  if (val.length > MAX_ENV_VALUE_CHARS) {
+    return { ok: false, error: `Value is too large (max ${MAX_ENV_VALUE_CHARS} characters).` };
+  }
+  if (/[ ]/.test(val)) {
+    return { ok: false, error: "Value cannot contain null bytes." };
+  }
+
+  const settings = getKeySettings(keyId, email);
+  const list: SandboxEnvVar[] = Array.isArray(settings.envVars) ? [...settings.envVars] : [];
+  const idx = list.findIndex((v) => v.name === check.name);
+  if (idx === -1 && list.length >= MAX_ENV_VARS_PER_SCOPE) {
+    return { ok: false, error: `Limit reached (${MAX_ENV_VARS_PER_SCOPE} variables per scope).` };
+  }
+
+  const item: SandboxEnvVar = {
+    name: check.name,
+    value: val,
+    secret: entry.secret !== false,
+    note: typeof entry.note === "string" ? entry.note.trim().slice(0, 80) : "",
+    updatedAt: Date.now(),
+  };
+
+  if (idx >= 0) list[idx] = item;
+  else list.push(item);
+
+  list.sort((a, b) => a.name.localeCompare(b.name));
+  settings.envVars = list;
+  settings.updatedAt = Date.now();
+  keySettingsMap.set(keyId, settings);
+  saveSettingsToDisk();
+  syncKeySettingsToMongo(settings).catch(() => {});
+  return { ok: true, vars: list };
+}
+
+export function deleteKeyEnvVar(
+  keyId: string,
+  email: string,
+  rawName: string,
+): { ok: boolean; error?: string; vars?: SandboxEnvVar[] } {
+  const name = String(rawName || "").trim();
+  if (!name) return { ok: false, error: "Variable name is required." };
+  const settings = getKeySettings(keyId, email);
+  const list: SandboxEnvVar[] = Array.isArray(settings.envVars) ? settings.envVars : [];
+  const next = list.filter((v) => v.name !== name);
+  settings.envVars = next;
+  settings.updatedAt = Date.now();
+  keySettingsMap.set(keyId, settings);
+  saveSettingsToDisk();
+  syncKeySettingsToMongo(settings).catch(() => {});
+  return { ok: true, vars: next };
+}
+
+/**
+ * Resolves the effective sandbox environment variables for a given API key:
+ * 1) Global workspace variables (available to every key by default)
+ * 2) Per-key variables (scoped only to this key, overriding global vars of the same name)
+ */
+export function getResolvedSandboxEnvVars(
+  keyId?: string,
+  email?: string,
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  const normEmail = String(email || "").trim().toLowerCase();
+  const wsKeyId =
+    normEmail && normEmail !== "anonymous"
+      ? getWorkspaceKeyIdForEmail(normEmail)
+      : keyId === "primary-key"
+        ? "primary-key"
+        : "";
+
+  if (wsKeyId) {
+    const wsSettings = keySettingsMap.get(wsKeyId);
+    if (Array.isArray(wsSettings?.envVars)) {
+      for (const v of wsSettings.envVars) {
+        if (v.name && !RESERVED_ENV_VAR_NAMES.has(v.name.toUpperCase())) {
+          merged[v.name] = v.value;
+        }
+      }
+    }
+  }
+
+  if (keyId && keyId !== wsKeyId) {
+    const ks = keySettingsMap.get(keyId);
+    if (Array.isArray(ks?.envVars)) {
+      for (const v of ks.envVars) {
+        if (v.name && !RESERVED_ENV_VAR_NAMES.has(v.name.toUpperCase())) {
+          merged[v.name] = v.value;
+        }
+      }
+    }
+  }
+
+  return merged;
 }

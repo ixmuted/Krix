@@ -173,9 +173,13 @@ class MongoFileStore implements FileStore {
     if (!this.bucketPromise) {
       this.bucketPromise = (async () => {
         this.clientPromise = new MongoClient(uri, {
-          serverSelectionTimeoutMS: 8000,
-          connectTimeoutMS: 8000,
-          maxPoolSize: 10,
+          serverSelectionTimeoutMS: 6000,
+          connectTimeoutMS: 6000,
+          socketTimeoutMS: 20000,
+          maxPoolSize: 5,
+          minPoolSize: 0,
+          maxIdleTimeMS: 30000,
+          compressors: ["zlib"],
           appName: "krix-files",
         }).connect();
         const client = await this.clientPromise;

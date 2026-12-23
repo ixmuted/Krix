@@ -54,13 +54,16 @@ RUN groupadd --system --gid 10001 sandbox \
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install --no-audit --no-fund
+RUN npm install --no-audit --no-fund --prefer-offline --maxsockets=3 && npm cache clean --force
 
 COPY . .
 RUN npm run build && npm prune --omit=dev && chmod -R go-rwx /app && chmod 755 /app
 
 ENV NODE_ENV=production \
-    NODE_OPTIONS="--max-old-space-size=400" \
+    NODE_OPTIONS="--max-old-space-size=240 --max-semi-space-size=8 --expose-gc" \
+    UV_THREADPOOL_SIZE=2 \
+    MALLOC_ARENA_MAX=2 \
+    KRIX_RAM_LIMIT_MB=400 \
     SANDBOX_UID=10001 \
     SANDBOX_GID=10001 \
     SANDBOX_REQUIRE_ISOLATION=true

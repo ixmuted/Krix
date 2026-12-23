@@ -4,6 +4,13 @@ import crypto from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { z } from "zod";
+import {
+  acquireHeavySlot,
+  applyLowRamChildEnv,
+  getMemorySnapshot,
+  guardAndOptimizeCommand,
+  registerMemoryEvictor,
+} from "./runtimeOptimizer.js";
 
 let cachedRuntimes: Record<string, string> | null = null;
 import {
@@ -51,7 +58,7 @@ import {
   assertInsideRealRoot,
   type RunResult,
 } from "./sandboxProc.js";
-import { getUserQuota } from "./userSettings.js";
+import { getUserQuota, getResolvedSandboxEnvVars } from "./userSettings.js";
 import fsp from "node:fs/promises";
 import {
   getMongoStorageStatus,
@@ -68,6 +75,9 @@ import {
 } from "./sandboxCredentialProxy.js";
 
 export interface SandboxWorkspaceConfig {
+  keyId?: string;
+  email?: string;
+  envVars?: Record<string, string>;
   ghCliProxyShim?: boolean;
   defaultExecTimeoutSec?: number;
   defaultPersistentShell?: boolean;
@@ -178,6 +188,28 @@ const outputCachePruneTimer = setInterval(
   5 * 60 * 1000,
 );
 outputCachePruneTimer.unref();
+
+registerMemoryEvictor((pressure) => {
+  if (pressure === "high" || pressure === "critical") {
+    outputCache.clear();
+    for (const table of processTables.values()) {
+      for (const [pid, item] of table) {
+        if (item.status === "exited") {
+          table.delete(pid);
+        } else if (pressure === "critical") {
+          if (item.stdout.length > 16384) item.stdout = item.stdout.slice(-16384);
+          if (item.stderr.length > 16384) item.stderr = item.stderr.slice(-16384);
+        }
+      }
+    }
+    for (const [key, shell] of persistentShells) {
+      if (!shell.busy) {
+        killTree(shell.proc);
+        persistentShells.delete(key);
+      }
+    }
+  }
+});
 
 const sessionGithubTokens = new Map<string, string>();
 
@@ -340,8 +372,20 @@ async function ensureUploadSymlink(
 }
 
 function envFor(sessionId: string, root: string): NodeJS.ProcessEnv {
-  const base = buildSandboxEnv(root, getSessionContext(sessionId).env);
+  const isOwner = getSessionRole(sessionId) === "owner";
+  const base = applyLowRamChildEnv(
+    buildSandboxEnv(root, getSessionContext(sessionId).env),
+    isOwner,
+  );
   const wsCfg = sessionWorkspaceConfigs.get(sessionId);
+  // Inject user-configured Global + Per-Key environment variables live so AI can use $VAR_NAME immediately
+  const customEnv =
+    wsCfg?.keyId || wsCfg?.email
+      ? getResolvedSandboxEnvVars(wsCfg.keyId, wsCfg.email)
+      : wsCfg?.envVars || {};
+  for (const [k, v] of Object.entries(customEnv)) {
+    if (typeof v === "string") base[k] = v;
+  }
   if (wsCfg?.gitAuthorName) {
     base.GIT_AUTHOR_NAME = wsCfg.gitAuthorName;
     base.GIT_COMMITTER_NAME = wsCfg.gitAuthorName;
@@ -387,6 +431,7 @@ interface PersistentShell {
   proc: ChildProcess;
   buf: string;
   busy: boolean;
+  lastUsedAt: number;
 }
 const persistentShells = new Map<string, PersistentShell>();
 const SHELL_HANG_MS = 60000;
@@ -401,8 +446,10 @@ const shellCreation = new Map<string, Promise<PersistentShell>>();
 async function getShell(sessionId: string): Promise<PersistentShell> {
   const key = shellKey(sessionId);
   const existing = persistentShells.get(key);
-  if (existing && existing.proc.exitCode === null && !existing.proc.killed)
+  if (existing && existing.proc.exitCode === null && !existing.proc.killed) {
+    existing.lastUsedAt = Date.now();
     return existing;
+  }
 
   const inFlight = shellCreation.get(key);
   if (inFlight) return inFlight;
@@ -411,7 +458,7 @@ async function getShell(sessionId: string): Promise<PersistentShell> {
     const root = await sandboxRoot(sessionId);
     const cwd = await workDir(sessionId);
     const proc = spawnPersistentShell({ cwd, env: envFor(sessionId, root) });
-    const shell: PersistentShell = { proc, buf: "", busy: false };
+    const shell: PersistentShell = { proc, buf: "", busy: false, lastUsedAt: Date.now() };
     proc.on("exit", () => {
       if (persistentShells.get(key) === shell) persistentShells.delete(key);
     });
@@ -433,6 +480,16 @@ function killShell(key: string): void {
     persistentShells.delete(key);
   }
 }
+const persistentShellReapTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [key, shell] of persistentShells) {
+    if (!shell.busy && now - shell.lastUsedAt > 5 * 60 * 1000) {
+      killTree(shell.proc);
+      persistentShells.delete(key);
+    }
+  }
+}, 60 * 1000);
+persistentShellReapTimer.unref();
 
 /** POSIX single-quote escaping for embedding a value in a shell command. */
 function shq(s: string): string {
@@ -822,23 +879,37 @@ export function registerSandboxTools(
       annotations: getToolAnnotations("sandbox_exec"),
     },
     async (args: any) => {
+      let releaseHeavy: (() => void) | null = null;
       try {
         assertSandboxAllowed();
         sanitizeCommand(args.command);
+        const isOwner = getSessionRole(sessionId) === "owner";
+        const opt = guardAndOptimizeCommand(args.command, isOwner);
+        const effectiveCommand = opt.command;
+        if (opt.heavy) {
+          releaseHeavy = await acquireHeavySlot(isOwner);
+        }
         const root = await sandboxRoot(sessionId);
         const cwd = await resolveDir(sessionId, args.dir);
         const env = envFor(sessionId, root);
 
         if (args.background) {
+          const snap = getMemorySnapshot();
+          if (!isOwner && snap.pressure !== "normal") {
+            throw new Error(
+              `Background processes are paused while server memory is ${snap.pressure} (${snap.effectiveMB}/${snap.limitMB} MB).`,
+            );
+          }
+          const maxBg = isOwner ? MAX_BG_PROCS : Math.min(2, MAX_BG_PROCS);
           const table = procTable(sessionId);
           const running = [...table.values()].filter(
             (p) => p.status === "running",
           ).length;
-          if (running >= MAX_BG_PROCS)
+          if (running >= maxBg)
             throw new Error(
-              `Too many background processes (max ${MAX_BG_PROCS}). Kill some with sandbox_ps.`,
+              `Too many background processes (max ${maxBg}). Kill some with sandbox_ps.`,
             );
-          const proc = spawnShell(args.command, { cwd, env });
+          const proc = spawnShell(effectiveCommand, { cwd, env });
           if (!proc.pid) throw new Error("Failed to start background process.");
           const pid = proc.pid;
           const entry: ActiveProcess = {
@@ -898,8 +969,8 @@ export function registerSandboxTools(
 
         if (usePersistent) {
           const cmd = args.dir
-            ? `( cd -- ${shq(cwd)} && {\n${args.command}\n} )`
-            : args.command;
+            ? `( cd -- ${shq(cwd)} && {\n${effectiveCommand}\n} )`
+            : effectiveCommand;
           const r = await runInShell(
             sessionId,
             cmd,
@@ -926,11 +997,12 @@ export function registerSandboxTools(
         const ulimitPrefix = buildLimitsPrefix(
           quota.ulimitFile,
           quota.ulimitProc,
+          isOwner ? undefined : 196608,
         );
 
         return execResponse(
           sessionId,
-          await runShell(args.command, {
+          await runShell(effectiveCommand, {
             cwd,
             env,
             timeoutMs,
@@ -940,6 +1012,8 @@ export function registerSandboxTools(
         );
       } catch (err) {
         return formatError(err);
+      } finally {
+        if (releaseHeavy) releaseHeavy();
       }
     },
   );
@@ -1040,9 +1114,15 @@ export function registerSandboxTools(
       annotations: getToolAnnotations("sandbox_install"),
     },
     async (args: any) => {
+      let releaseHeavy: (() => void) | null = null;
       try {
         assertSandboxAllowed();
+        const isOwner = getSessionRole(sessionId) === "owner";
+        if (!isOwner && args.packages.length > 10) {
+          throw new Error("Standard accounts can install up to 10 packages at once to stay within RAM limits.");
+        }
         for (const p of args.packages) assertValidPackageSpec(p);
+        releaseHeavy = await acquireHeavySlot(isOwner);
         const root = await sandboxRoot(sessionId);
         const cwd = args.dir ? await resolveDir(sessionId, args.dir) : root;
         const env = envFor(sessionId, root);
@@ -1055,6 +1135,9 @@ export function registerSandboxTools(
                   "--no-audit",
                   "--no-fund",
                   "--no-progress",
+                  "--prefer-offline",
+                  "--maxsockets=3",
+                  "--loglevel=error",
                   ...args.packages,
                 ],
                 { cwd, env, timeoutMs: 90000 },
@@ -1067,6 +1150,8 @@ export function registerSandboxTools(
                   "install",
                   "--quiet",
                   "--no-input",
+                  "--no-cache-dir",
+                  "--no-compile",
                   "--disable-pip-version-check",
                   "--target=.",
                   ...args.packages,
@@ -1077,6 +1162,8 @@ export function registerSandboxTools(
         return formatOptimizedResponse({ installed: args.packages, path: cwd });
       } catch (err) {
         return formatError(err);
+      } finally {
+        if (releaseHeavy) releaseHeavy();
       }
     },
   );
