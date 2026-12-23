@@ -49,7 +49,7 @@ To prevent any confusion between similarly named tools:
 | Feature / Purpose    | `sandbox_file` (Local Filesystem)                                                                                | `sandbox_store` (Cloud Sharing & Web Fetch)                                                      |
 | :------------------- | :--------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
 | **Primary Scope**    | Local sandbox disk operations                                                                                    | Cloud file sharing & external URL downloads                                                      |
-| **Actions**          | `read`, `write`, `append`, `edit`, `delete`                                                                      | `share`, `list`, `delete`, `download`                                                            |
+| **Actions**          | `read`, `write`, `append`, `edit`, `delete`                                                                      | `share`, `list`, `delete`, `download`, `view`, `create_upload_url`                               |
 | **Storage Backend**  | Local sandbox container directory                                                                                | MongoDB GridFS (for sharing) / Local disk (for downloads)                                        |
 | **User Interaction** | Internal file reading & editing for agent                                                                        | Generates private 72-hour (or permanent) download links for the user                             |
 | **When to Use**      | When reading/writing source code, editing configuration, or inspecting local files safely without shell escaping | When fetching assets from the web into the sandbox, or giving processed output files to the user |
@@ -304,6 +304,7 @@ Unified storage, media viewing, and internet asset gateway:
 - **`delete`**: Removes files from MongoDB GridFS immediately. Supports single file `id`, batch deletion via `ids: [...]`, expired-only cleanup (`expiredOnly: true`), or name search pruning (`search: "..."`).
 - **`download`**: Downloads any file, image, dataset, or package from across the internet into the sandbox using realistic browser headers. Supports `extractMedia: true` to discover downloadable links from webpages, and `view: true` to render downloaded images inline.
 - **`view`**: Directly inspects files in the sandbox or MongoDB store. Returns native **MCP image content blocks** (`type: "image"`, base64) to display images directly inside the chat UI, or clean text for code and documents.
+- **`create_upload_url`**: Mints a short-lived, **HMAC-SHA512 + RSA-PSS-SHA512** signed pre-signed POST URL (`POST /api/upload/presigned/:token`) scoped strictly to the session's `upload/` directory so external agents or scripts can push files directly into the sandbox with zero LLM token overhead.
 
 ### Storage Quotas & Expiration Management
 
@@ -314,7 +315,7 @@ Unified storage, media viewing, and internet asset gateway:
 
 ### Schema & Parameters
 
-- `action` (enum, required): `share` | `list` | `delete` | `download` | `view`.
+- `action` (enum, required): `share` | `list` | `delete` | `download` | `view` | `make_permanent` | `revert_permanent` | `create_upload_url`.
 - `sandboxPath` (string, optional): Path of a file inside the sandbox (`share`/`view`).
 - `dir` (string, optional): Sandbox base directory.
 - `filename` (string, optional): File name for downloads or inline shares.
@@ -336,6 +337,8 @@ Unified storage, media viewing, and internet asset gateway:
 - `ids` (array of strings, optional): Batch list of file IDs to delete (`delete`).
 - `expiredOnly` (boolean, optional): Delete all expired files owned by the user (`delete`).
 - `all` (boolean, optional): Delete all files owned by the user (`delete`).
+- `ttlMinutes` (number, optional, min: 1, max: 60): Minutes until the pre-signed upload URL expires (`create_upload_url`, default 10).
+- `maxFiles` (number, optional, min: 1, max: 20): Maximum number of files allowed through the pre-signed upload URL (`create_upload_url`, default 5).
 
 ### Usage Examples
 
@@ -373,6 +376,18 @@ _Downloads image into sandbox AND renders it inline in chat via native MCP image
 ```
 
 _Returns all discovered image, video, and downloadable asset URLs found on the page._
+
+#### 4. Minting a Pre-Signed Upload URL (Zero-Token External Upload)
+
+```json
+{
+  "action": "create_upload_url",
+  "ttlMinutes": 15,
+  "maxFiles": 3
+}
+```
+
+_Returns a dual-signed (`HMAC-SHA512` + `RSA-PSS-SHA512`) `uploadUrl` and ready-to-run HTTP POST example so any agent or script with outbound internet can push files straight into `upload/`._
 
 #### 4. Token-Efficient Search & Sorting by Size
 

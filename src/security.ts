@@ -242,7 +242,6 @@ export const TOOL_PERMISSIONS: Record<string, PermissionLevel> = {
 
   sandbox_store: PermissionLevel.MUTATING,
   upload_files: PermissionLevel.MUTATING,
-  create_upload_url: PermissionLevel.MUTATING,
   discover_tools: PermissionLevel.READ_ONLY,
   actions_list: PermissionLevel.READ_ONLY,
   actions_get: PermissionLevel.READ_ONLY,
@@ -550,7 +549,6 @@ export const TOOL_CATEGORY: Record<string, ToolCategory> = {
 
   sandbox_store: "files",
   upload_files: "files",
-  create_upload_url: "files",
   discover_tools: "core",
   actions_list: "github_admin",
   actions_get: "github_admin",

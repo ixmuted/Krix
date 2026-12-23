@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { mintPresignedUploadUrl } from "./presignedUpload.js";
 import path from "node:path";
 import net from "node:net";
 import dns from "node:dns/promises";
@@ -1520,6 +1521,7 @@ export function registerFileTools(
   sessionId: string,
   registry: Record<string, any>,
   getBaseUrl: () => string,
+  presignedDefaults?: { ttlMinutes?: number; maxFiles?: number },
 ) {
   const reg = makeRegistrar(server, registry);
 
@@ -1533,7 +1535,8 @@ export function registerFileTools(
         "- list: search, filter, and inspect your shared files with quota stats. Filter by `search` (name substring/regex), `status` (active/expired/permanent/all), and `sortBy` (size/createdAt/expiresAt/name).\n" +
         "- delete: delete a file by `id`, batch delete multiple with `ids: [...]`, delete all expired with `expiredOnly: true`, or delete all with `all: true`.\n" +
         "- download: download any file/image from across the internet into the sandbox. Supports `view: true` to display images inline, and `extractMedia: true` to discover downloadable image/media links from webpages.\n" +
-        "- view: inspect a file from the sandbox or store directly. Automatically returns native MCP image blocks for images (so they display inline in chat) and clean text for documents/code.",
+        "- view: inspect a file from the sandbox or store directly. Automatically returns native MCP image blocks for images (so they display inline in chat) and clean text for documents/code.\n" +
+        "- create_upload_url: mint a short-lived HMAC-SHA512 + RSA-PSS-SHA512 signed POST URL so external agents or scripts can `curl --data-binary @file` straight into your sandbox `upload/` directory with zero LLM token overhead.",
       inputSchema: {
         action: z.enum([
           "share",
@@ -1543,6 +1546,7 @@ export function registerFileTools(
           "view",
           "make_permanent",
           "revert_permanent",
+          "create_upload_url",
         ]),
         sandboxPath: z
           .string()
@@ -1657,6 +1661,24 @@ export function registerFileTools(
           .boolean()
           .optional()
           .describe("delete: delete every file you shared."),
+        ttlMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(60)
+          .optional()
+          .describe(
+            "create_upload_url: minutes until the pre-signed upload URL expires (1-60, default 10).",
+          ),
+        maxFiles: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .optional()
+          .describe(
+            "create_upload_url: max files allowed via this pre-signed URL (1-20, default 5).",
+          ),
       },
       annotations: getToolAnnotations("sandbox_store"),
     },
@@ -1970,6 +1992,15 @@ export function registerFileTools(
               },
               3000,
             );
+          }
+          case "create_upload_url": {
+            const out = mintPresignedUploadUrl(sessionId, getBaseUrl, {
+              ttlMinutes: args.ttlMinutes,
+              maxFiles: args.maxFiles,
+              defaultTtlMinutes: presignedDefaults?.ttlMinutes,
+              defaultMaxFiles: presignedDefaults?.maxFiles,
+            });
+            return formatOptimizedResponse(out, 4000);
           }
         }
         throw new Error("Unknown action.");

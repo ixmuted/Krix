@@ -851,11 +851,11 @@ function createMasterServer(
   tagCategory(registry, categoryOf, "sandbox");
 
   const publicBase = baseUrl(req);
-  registerFileTools(server, sessionId, registry, () => publicBase);
-  registerPresignedUploadTools(server, sessionId, registry, () => publicBase, {
+  registerFileTools(server, sessionId, registry, () => publicBase, {
     ttlMinutes: keySettings?.presignedUrlTtlMin,
     maxFiles: keySettings?.presignedUrlMaxFiles,
   });
+  registerPresignedUploadTools(server, sessionId, registry, () => publicBase);
   tagCategory(registry, categoryOf, "files");
 
   const userPrefs = keySettings?.preferences || {};

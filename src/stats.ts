@@ -2044,11 +2044,6 @@ export class StatsTracker {
         description: "Batch-upload multiple text or binary files directly into Krix upload/ in one call.",
       },
       {
-        name: "create_upload_url",
-        category: "Sandbox",
-        description: "Mint a short-lived HMAC-SHA512 + RSA-2048 signed pre-signed POST upload URL.",
-      },
-      {
         name: "discover_tools",
         category: "GitHub",
         description: "Search all Krix tools (enabled and opt-in disabled) by keyword or category.",

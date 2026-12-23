@@ -183,7 +183,7 @@ Users can store named environment variables in the dashboard for immediate use i
 ## Files, Uploads & Sandbox Store
 
 - **Web Uploads (`/upload`):** Concurrent 2 MiB chunked uploads with non-blocking GridFS persistence drop files directly into `upload/` inside the sandbox (and auto-symlink `upload/` into cloned repositories).
-- **Sandbox Store (`sandbox_store`):** Share sandbox artifacts via private, expiring MongoDB GridFS links (default 72h, or permanent with `never: true`), download external HTTP(S) assets into the sandbox, inspect images inline via native MCP image blocks, and manage files from `/store`.
+- **Sandbox Store (`sandbox_store`):** Share sandbox artifacts via private, expiring MongoDB GridFS links (default 72h, or permanent with `never: true`), download external HTTP(S) assets into the sandbox, inspect images inline via native MCP image blocks, mint short-lived **HMAC-SHA512 + RSA-PSS-SHA512 pre-signed upload URLs** (`action: "create_upload_url"`) for zero-token `curl` uploads straight into `upload/`, and manage files from `/store`.
 
 ---
 

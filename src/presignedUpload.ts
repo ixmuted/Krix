@@ -66,16 +66,68 @@ function safeUploadFilename(rawPath: string): string {
   return normalized;
 }
 
-/** Register `upload_files` and `create_upload_url` MCP tools. */
+/**
+ * Mint a short-lived, HMAC-SHA512 + RSA-PSS-SHA512 signed pre-signed POST upload URL
+ * scoped to the caller's isolated sandbox `upload/` directory.
+ * Invoked by `sandbox_store(action: "create_upload_url")`.
+ */
+export function mintPresignedUploadUrl(
+  sessionId: string,
+  getPublicBase: () => string,
+  opts?: {
+    ttlMinutes?: number;
+    maxFiles?: number;
+    defaultTtlMinutes?: number;
+    defaultMaxFiles?: number;
+  },
+) {
+  purgeExpiredGrants();
+  const fallbackTtl = Math.min(60, Math.max(1, Number(opts?.defaultTtlMinutes) || 10));
+  const fallbackMax = Math.min(20, Math.max(1, Number(opts?.defaultMaxFiles) || 5));
+  const ttlMin = Math.min(60, Math.max(1, Number(opts?.ttlMinutes) || fallbackTtl));
+  const maxFiles = Math.min(20, Math.max(1, Number(opts?.maxFiles) || fallbackMax));
+  const id = crypto.randomBytes(18).toString("base64url");
+  const expiresAt = Date.now() + ttlMin * 60 * 1000;
+  const root = sandboxRootPath(sessionId);
+
+  const payload = `${id}:${sessionId}:${expiresAt}:${maxFiles}`;
+  const hmac = hmacSha512Base64Url(grantSecret, payload);
+  const rsaSig = rsaSignSha512(payload);
+
+  presignedGrants.set(id, {
+    id,
+    sessionId,
+    sandboxRoot: root,
+    expiresAt,
+    maxFiles,
+    usedFiles: 0,
+    maxBytesPerFile: 50 * 1024 * 1024,
+    hmac,
+    rsaSig,
+  });
+
+  const base = getPublicBase().replace(/\/+$/, "");
+  const uploadUrl = `${base}/api/upload/presigned/${encodeURIComponent(id)}?sig=${encodeURIComponent(hmac)}`;
+
+  return {
+    ok: true,
+    uploadUrl,
+    expiresAt: new Date(expiresAt).toISOString(),
+    ttlMinutes: ttlMin,
+    maxFiles,
+    signatureAlgorithm: "HMAC-SHA512 + RSA-PSS-SHA512",
+    curlExample: `curl -X POST -H "X-Filename: myfile.zip" --data-binary @./myfile.zip "${uploadUrl}"`,
+  };
+}
+
+/** Register `upload_files` MCP tool (`create_upload_url` is consolidated into `sandbox_store`). */
 export function registerPresignedUploadTools(
   server: McpServer,
   sessionId: string,
   registry: Record<string, any>,
-  getPublicBase: () => string,
-  defaults?: { ttlMinutes?: number; maxFiles?: number },
+  _getPublicBase?: () => string,
+  _defaults?: { ttlMinutes?: number; maxFiles?: number },
 ): void {
-  const defaultTtlMin = Math.min(60, Math.max(2, Number(defaults?.ttlMinutes) || 10));
-  const defaultMaxFiles = Math.min(20, Math.max(1, Number(defaults?.maxFiles) || 5));
   const reg = makeRegistrar(server, registry, sessionId);
 
   reg(
@@ -144,58 +196,6 @@ export function registerPresignedUploadTools(
     },
   );
 
-  reg(
-    "create_upload_url",
-    {
-      description:
-        "Mint a short-lived, HMAC-SHA512 + RSA-2048 signed pre-signed POST upload URL. Agents with outbound internet (Antigravity, Claude Code, local scripts) can `curl --data-binary @file` straight into Krix's `upload/` directory with zero LLM token overhead.",
-      inputSchema: {
-        ttlMinutes: z.number().min(1).max(60).optional(),
-        maxFiles: z.number().min(1).max(20).optional(),
-      },
-      annotations: getToolAnnotations("create_upload_url"),
-    },
-    async (args: any) => {
-      try {
-        purgeExpiredGrants();
-        const id = crypto.randomBytes(18).toString("base64url");
-        const ttlMin = Math.min(60, Math.max(1, Number(args.ttlMinutes) || defaultTtlMin));
-        const maxFiles = Math.min(20, Math.max(1, Number(args.maxFiles) || defaultMaxFiles));
-        const expiresAt = Date.now() + ttlMin * 60 * 1000;
-        const root = sandboxRootPath(sessionId);
-
-        const payload = `${id}:${sessionId}:${expiresAt}:${maxFiles}`;
-        const hmac = hmacSha512Base64Url(grantSecret, payload);
-        const rsaSig = rsaSignSha512(payload);
-
-        presignedGrants.set(id, {
-          id,
-          sessionId,
-          sandboxRoot: root,
-          expiresAt,
-          maxFiles,
-          usedFiles: 0,
-          maxBytesPerFile: 50 * 1024 * 1024,
-          hmac,
-          rsaSig,
-        });
-
-        const base = getPublicBase().replace(/\/+$/, "");
-        const uploadUrl = `${base}/api/upload/presigned/${encodeURIComponent(id)}?sig=${encodeURIComponent(hmac)}`;
-
-        return formatOptimizedResponse({
-          ok: true,
-          uploadUrl,
-          expiresAt: new Date(expiresAt).toISOString(),
-          maxFiles,
-          signatureAlgorithm: "HMAC-SHA512 + RSA-PSS-SHA512",
-          curlExample: `curl -X POST -H "X-Filename: myfile.zip" --data-binary @./myfile.zip "${uploadUrl}"`,
-        });
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
 }
 
 /** Express route handling `POST /api/upload/presigned/:token` into the session's `upload/` directory. */
