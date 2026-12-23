@@ -264,7 +264,6 @@ export function renderSettingsPage(params: {
 
     <div class="settings-group-label">Account</div>
     <div class="settings-tile-group">
-      ${navTile("/settings/account", "settings-account", "Account", "Manage your profile and active session", "Profile & session")}
       ${navTile("/settings/quota", "settings-quota", "Resource quota", "Daily request limits and workspace storage", "Usage & limits")}
       ${navTile("/settings/credentials", "settings-credentials", "Credentials", "Connected GitHub and Render tokens", "API tokens")}
     </div>

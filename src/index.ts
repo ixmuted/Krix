@@ -848,15 +848,39 @@ function createMasterServer(
   if (userPrefs.enableMcpResources !== false) {
     registerKrixResources(server, octokit, sessionId, reqPolicy);
     registerKrixUiResources(server, sessionId, () => {
-      const envList = getResolvedSandboxEnvVars(
-        keySettings?.keyId || "primary-key",
-        keySettings?.email || "",
-      );
+      const activeKeyId = keySettings?.keyId || "primary-key";
+      const activeEmail = keySettings?.email || "";
+      const envMap = getResolvedSandboxEnvVars(activeKeyId, activeEmail);
+      const wsKeyId = activeEmail ? getWorkspaceKeyIdForEmail(activeEmail) : "";
+      const globalVars = wsKeyId ? getKeySettings(wsKeyId).envVars || [] : [];
+      const keyVars = keySettings?.envVars || [];
+      const entryMap = new Map<string, { name: string; scope: "global" | "key"; secret?: boolean; note?: string }>();
+      for (const v of globalVars) {
+        entryMap.set(v.name, { name: v.name, scope: "global", secret: v.secret !== false, note: v.note });
+      }
+      for (const v of keyVars) {
+        entryMap.set(v.name, { name: v.name, scope: "key", secret: v.secret !== false, note: v.note });
+      }
+      const role = keySettings?.role || (activeEmail && isOwnerEmail(activeEmail) ? "owner" : "user");
+      const quota = getUserQuota(role);
+      const allowedSet = activeEmail ? ownedStatsKeyIds(activeEmail) : new Set<string>([activeKeyId]);
       return {
+        baseUrl: publicBase,
         repo: keySettings?.githubHost || "github.com",
         branch: keySettings?.defaultGitBranch || "main",
-        envCount: envList.length,
-        sandboxActive: true,
+        envCount: Object.keys(envMap).length,
+        envEntries: Array.from(entryMap.values()),
+        sandboxActive: isSandboxAllowedOnServer(),
+        readOnly: reqPolicy.readOnly,
+        lockdown: reqPolicy.lockdown,
+        uploadTtlMin: keySettings?.presignedUrlTtlMin || 30,
+        uploadMaxFiles: keySettings?.presignedUrlMaxFiles || 10,
+        dailyUsed: statsTracker.getTodayRequestCount(allowedSet),
+        dailyLimit: quota.dailyRequestLimit,
+        storageMb: quota.storageMb,
+        maxFileMb: quota.maxFileMb,
+        rateLimitPerMin: quota.rateLimitPerMin,
+        role,
       };
     });
   }
@@ -2694,7 +2718,6 @@ app.get("/api/settings", async (req, res) => {
       isOwner: isOwnerEmail(owner.email),
       owner,
       key: keyForPage,
-      dailyRequestsToday: statsTracker.getTodayRequestCount(allowedSettingsKeys),
       toolsCatalog: summary.toolsCatalog,
       keySettings,
       globalKeySettings: (() => {
@@ -3748,6 +3771,7 @@ app.get(["/settings", "/settings/:section"], async (req, res) => {
         getKeySettings(getWorkspaceKeyIdForEmail(owner.email))
           .lockGlobalEnables === true,
       userQuota,
+      dailyRequestsToday: statsTracker.getTodayRequestCount(allowedSettingsKeys),
     }),
   );
 });
