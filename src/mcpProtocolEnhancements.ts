@@ -627,7 +627,7 @@ export function registerKrixUiResources(
   };
 
   // 1. Workspace & Sandbox Status Card
-  server.resource(
+  server.registerResource(
     "krix-ui-status-card",
     "ui://krix/status-card",
     {
@@ -659,7 +659,7 @@ export function registerKrixUiResources(
   );
 
   // 2. Environment Variables Manager Card (masked names & scopes only — never exposes values)
-  server.resource(
+  server.registerResource(
     "krix-ui-env-manager",
     "ui://krix/env-manager",
     {
@@ -697,7 +697,7 @@ export function registerKrixUiResources(
   );
 
   // 3. Presigned Upload & File Share Widget
-  server.resource(
+  server.registerResource(
     "krix-ui-upload-widget",
     "ui://krix/upload-widget",
     {
@@ -724,7 +724,7 @@ export function registerKrixUiResources(
   );
 
   // 4. Daily Usage & Resource Quota Card
-  server.resource(
+  server.registerResource(
     "krix-ui-quota-card",
     "ui://krix/quota-card",
     {
