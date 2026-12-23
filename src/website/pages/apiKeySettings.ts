@@ -227,8 +227,8 @@ export function renderApiKeySettingsPage(params: {
 
   const keyHeaderHtml = section === "hub"
     ? `
-    <div class="page-head">
-      <div style="min-width:0;">
+    <div class="page-head ks-hub-head">
+      <div style="min-width:0; width:100%;">
         <div class="cluster" style="gap:12px; align-items:center;">
           <div class="logo-tile" style="width:40px; height:40px; flex-basis:40px;">${keyLogoHtml}</div>
           <h1 class="page-title">${keyName}</h1>
@@ -237,16 +237,20 @@ export function renderApiKeySettingsPage(params: {
           <code class="anthropic-id-val">${keyId}</code>
         </div>
       </div>
-      <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>
-    </div>`
+    </div>
+    <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>`
     : `
-    <div class="page-head" style="margin-bottom:16px;">
+    <div class="page-head ks-sub-head">
       <div style="min-width:0;">
-        <a href="${sectionHref("hub")}" class="ks-back-link">${renderSvg("chevron-left", 15)}<span>${keyName}</span></a>
-        <h1 class="page-title" style="margin-top:4px;">${sectionLabels[section]}</h1>
+        <div class="ks-sub-kicker">
+          <a href="${sectionHref("hub")}" class="ks-sub-parent">${keyName}</a>
+          <span class="ks-sub-sep">/</span>
+          <span>${sectionLabels[section]}</span>
+        </div>
+        <h1 class="page-title">${sectionLabels[section]}</h1>
       </div>
-      <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>
-    </div>`;
+    </div>
+    <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>`;
 
   const navTile = (
     href: string,
@@ -285,32 +289,27 @@ export function renderApiKeySettingsPage(params: {
     <div class="ks-tile-group">
       ${navTile(
         sectionHref("identity"),
-        "settings-credentials",
+        "settings-account",
         "Identity & tokens",
-        "View or copy API secret and client ID",
+        "API secret and client ID",
       )}
       ${navTile(
         sectionHref("credentials"),
         "key",
         "Credential overrides",
-        "Per-key GitHub token and Render API key",
-        customOverrideCount > 0 ? `${customOverrideCount} custom` : "Workspace",
-        customOverrideCount > 0 ? "on" : "",
+        "Custom GitHub and Render tokens",
       )}
       ${navTile(
         sectionHref("env"),
         "settings-env",
         "Environment variables",
-        "Key-only sandbox variables & inherited global vars",
-        keyEnvVars.length > 0 ? `${keyEnvVars.length} custom` : globalEnvVars.length > 0 ? `${globalEnvVars.length} global` : "None",
-        keyEnvVars.length > 0 ? "on" : "",
+        "Key-scoped sandbox variables",
       )}
       ${navTile(
         sectionHref("tools"),
         "settings-tools",
         "Tool permissions",
-        "Choose the exact tools this key can use",
-        `${enabledToolCount}/${tools.length}`,
+        "Allowed tools for this key",
       )}
     </div>
 
@@ -320,9 +319,7 @@ export function renderApiKeySettingsPage(params: {
         sectionHref("controls"),
         "settings-guardrails",
         "Controls & access",
-        "Status, global inheritance, rename, reset & delete",
-        isKeyDisabled ? "Disabled" : !inheritsGlobal && showGlobalMode ? "Isolated" : "Active",
-        isKeyDisabled ? "off" : "on",
+        "Status, rename, reset, and revoke",
       )}
     </div>
   `;
@@ -558,23 +555,21 @@ export function renderApiKeySettingsPage(params: {
         const safeName = escapeHtml(v.name);
         const safeVal = escapeHtml(v.value);
         const safeNote = escapeHtml(v.note || "");
-        const jsName = JSON.stringify(v.name).replace(/'/g, "\'");
         return `
-        <div class="row ks-row" data-env-name="${safeName}">
-          <div style="min-width:0;">
-            <div class="row-title mono" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span>${safeName}</span>
-              <span class="badge" style="font-size:11px;">${params.isWorkspaceKey ? "Global" : "Key only"}</span>
-              ${v.secret !== false ? `<span class="badge" style="font-size:11px;">Secret</span>` : ""}
+        <div class="row ks-row env-item-row" data-env-name="${safeName}">
+          <div class="env-item-main">
+            <div class="env-item-head">
+              <span class="row-title mono">${safeName}</span>
+              ${v.secret !== false ? `<span class="env-type-tag">Secret</span>` : `<span class="env-type-tag">Plain</span>`}
             </div>
-            <div class="row-desc mono ks-env-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(masked)}</div>
+            <div class="row-desc mono ks-env-val env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
             ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
           </div>
-          <div class="cluster" style="gap:4px; flex-shrink:0;">
+          <div class="env-item-actions">
             <button type="button" class="btn ghost icon" onclick="toggleKsEnvReveal(this)" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
             <button type="button" class="btn ghost icon" onclick="copyKsEnvValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 15)}</button>
             <button type="button" class="btn ghost icon" onclick="editKeyEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 15)}</button>
-            <button type="button" class="btn ghost icon" onclick="deleteKeyEnvVar(${jsName})" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
+            <button type="button" class="btn ghost icon" data-name="${safeName}" onclick="deleteKeyEnvVar(this.dataset.name)" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
           </div>
         </div>`;
       }).join("")}</div>`
@@ -587,66 +582,65 @@ export function renderApiKeySettingsPage(params: {
             const masked = maskEnvVal(v.value, v.secret !== false);
             return `
             <div class="row ks-row"${overridden ? ' style="opacity:0.65;"' : ""}>
-              <div style="min-width:0;">
-                <div class="row-title mono" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span>${escapeHtml(v.name)}</span>
-                  <span class="badge" style="font-size:11px;">Global</span>
+              <div class="env-item-main">
+                <div class="env-item-head">
+                  <span class="row-title mono">${escapeHtml(v.name)}</span>
+                  <span class="env-type-tag">Global</span>
                 </div>
-                <div class="row-desc mono" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(masked)}</div>
+                <div class="row-desc mono env-var-val">${escapeHtml(masked)}</div>
                 ${v.note ? `<div class="list-meta" style="margin-top:2px;">${escapeHtml(v.note)}</div>` : ""}
               </div>
-              <span class="badge${overridden ? "" : " success"}">${overridden ? "Overridden" : "Active"}</span>
+              <span class="badge${overridden ? "" : " success"}">${overridden ? "Overridden" : "Inherited"}</span>
             </div>`;
           }).join("")}</div>`
-        : `<div class="empty" style="padding:24px 16px;">No global variables configured. Add them in <a href="/settings/env" style="color:var(--accent);">Settings &rarr; Environment variables</a>.</div>`)
+        : `<div class="empty" style="padding:24px 16px;">No inherited global variables.</div>`)
     : "";
 
   const envHtml = `
     <div class="panel ks-panel">
-      <div class="ks-panel-head" style="margin-bottom:14px;">
+      <div class="ks-panel-head" style="margin-bottom:16px;">
         <div>
-          <h2 class="panel-title" id="ksEnvFormTitle">Add ${params.isWorkspaceKey ? "global" : "key-only"} variable</h2>
-          <p class="ks-sub">${params.isWorkspaceKey ? "Available to every sandbox by default." : "Scoped strictly to this key. Overrides global variables with the same name."}</p>
+          <h2 class="panel-title" id="ksEnvFormTitle">Add ${params.isWorkspaceKey ? "global" : "key"} variable</h2>
+          <p class="ks-sub">${params.isWorkspaceKey ? "Stored encrypted and injected into every sandbox." : "Scoped strictly to this key. Overrides matching global variables."}</p>
         </div>
         <span class="badge tabular">${keyEnvVars.length} / 50</span>
       </div>
 
-      <div class="stack" style="gap:12px;">
+      <div class="env-editor-grid">
         <div class="field">
-          <label for="ksEnvName">Name</label>
-          <input type="text" id="ksEnvName" class="input mono" placeholder="e.g. STRIPE_TEST_KEY" maxlength="64" autocomplete="off" spellcheck="false">
+          <label for="ksEnvName">Key</label>
+          <input type="text" id="ksEnvName" class="input mono" placeholder="STRIPE_TEST_KEY" maxlength="64" autocomplete="off" spellcheck="false">
         </div>
         <div class="field">
           <label for="ksEnvValue">Value</label>
           <div class="ks-secret-row">
             <input type="password" id="ksEnvValue" class="input mono" placeholder="Enter value" autocomplete="new-password">
-            <button type="button" class="btn ghost icon" onclick="toggleKsEnvInputMask()" title="Show or hide input" aria-label="Show or hide input">${renderSvg("eye", 15)}</button>
+            <button type="button" class="btn ghost icon" onclick="toggleKsEnvInputMask()" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
           </div>
         </div>
-        <div class="field">
-          <label for="ksEnvNote">Note (optional)</label>
-          <input type="text" id="ksEnvNote" class="input" placeholder="What this variable is used for" maxlength="80">
-        </div>
-        <div class="row ks-row" style="padding:4px 0; border:0;">
-          <div>
-            <div class="row-title">Mask value in UI</div>
-            <div class="row-desc">Hide value behind dots until revealed.</div>
-          </div>
-          <label class="switch krix-switch"><input type="checkbox" id="ksEnvSecret" checked><span class="krix-slider"></span></label>
+        <div class="field env-editor-full">
+          <label for="ksEnvNote">Note <span style="color:var(--fg-3); font-weight:400;">(optional)</span></label>
+          <input type="text" id="ksEnvNote" class="input" placeholder="Short description for this variable" maxlength="80">
         </div>
       </div>
 
-      <div class="cluster" style="justify-content:flex-end; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-subtle);">
-        <button type="button" id="ksCancelEnvBtn" class="btn secondary" onclick="cancelKeyEnvEdit()" hidden>Cancel</button>
-        <button type="button" id="ksSaveEnvBtn" class="btn primary" onclick="saveKeyEnvVar()">Add variable</button>
+      <div class="env-editor-footer">
+        <label class="env-mask-toggle">
+          <span class="switch krix-switch"><input type="checkbox" id="ksEnvSecret" checked><span class="krix-slider"></span></span>
+          <span>Mask value</span>
+        </label>
+        <div class="cluster" style="gap:8px;">
+          <button type="button" id="ksCancelEnvBtn" class="btn secondary" onclick="cancelKeyEnvEdit()" hidden>Cancel</button>
+          <button type="button" id="ksSaveEnvBtn" class="btn primary" onclick="saveKeyEnvVar()">Save variable</button>
+        </div>
       </div>
     </div>
 
     <div class="panel ks-panel">
-      <div class="ks-panel-head" style="margin-bottom:10px;">
+      <div class="ks-panel-head" style="margin-bottom:12px;">
         <div>
-          <h2 class="panel-title">${params.isWorkspaceKey ? "Global variables" : "Key-only variables"}</h2>
-          <p class="ks-sub">${params.isWorkspaceKey ? "Available to all keys by default." : "Only available when using this specific key."}</p>
+          <h2 class="panel-title">${params.isWorkspaceKey ? "Configured variables" : "Key variables"}</h2>
+          <p class="ks-sub">${params.isWorkspaceKey ? "Available to all keys by default." : "Active only when using this API key."}</p>
         </div>
       </div>
       ${keyEnvRowsHtml}
@@ -654,12 +648,11 @@ export function renderApiKeySettingsPage(params: {
 
     ${!params.isWorkspaceKey ? `
     <div class="panel ks-panel">
-      <div class="ks-panel-head" style="margin-bottom:10px;">
+      <div class="ks-panel-head" style="margin-bottom:12px;">
         <div>
           <h2 class="panel-title">Inherited global variables</h2>
-          <p class="ks-sub">Available in this key's sandbox unless overridden above.</p>
+          <p class="ks-sub">Applied automatically unless overridden above.</p>
         </div>
-        <a href="/settings/env" class="btn secondary sm">Manage global</a>
       </div>
       ${inheritedEnvRowsHtml}
     </div>` : ""}
@@ -773,7 +766,31 @@ export function renderApiKeySettingsPage(params: {
       .ks-id-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
       .ks-meta-sep { opacity: 0.45; }
 
+      .ks-hub-head { margin-bottom: 18px !important; }
+      .ks-sub-head { margin-bottom: 18px !important; }
+      .ks-sub-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-3); margin-bottom: 4px; }
+      .ks-sub-parent { color: var(--fg-3); text-decoration: none; transition: color .12s ease; }
+      .ks-sub-parent:hover { color: var(--fg); }
+      .ks-sub-sep { opacity: 0.45; }
+      .env-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .env-editor-full { grid-column: 1 / -1; }
+      .env-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); flex-wrap: wrap; }
+      .env-mask-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--fg-2); cursor: pointer; user-select: none; }
+      .env-item-main { min-width: 0; flex: 1; }
+      .env-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .env-type-tag { font-size: 11px; color: var(--fg-3); background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); padding: 1px 7px; }
+      .env-var-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+      .env-item-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      @media (max-width: 640px) {
+        .env-editor-grid { grid-template-columns: 1fr; }
+        .env-editor-footer { flex-direction: column; align-items: stretch; }
+        .env-editor-footer .cluster { justify-content: flex-end; }
+      }
       .ks-saved-chip {
+        position: fixed;
+        top: 68px;
+        right: 20px;
+        z-index: 60;
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -785,7 +802,7 @@ export function renderApiKeySettingsPage(params: {
         border-radius: var(--radius-full);
         padding: 4px 10px;
         opacity: 0;
-        transform: translateY(-2px);
+        transform: translateY(-4px);
         pointer-events: none;
         transition: opacity .18s ease, transform .18s ease;
         flex-shrink: 0;
@@ -1705,7 +1722,7 @@ export function renderApiKeySettingsPage(params: {
         if (noteEl) noteEl.value = '';
         if (secEl) secEl.checked = true;
         if (titleEl) titleEl.textContent = 'Add variable';
-        if (saveBtn) saveBtn.textContent = 'Add variable';
+        if (saveBtn) saveBtn.textContent = 'Save variable';
         if (cancelBtn) cancelBtn.hidden = true;
       }
       async function saveKeyEnvVar() {

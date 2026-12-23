@@ -323,11 +323,11 @@ export function renderSettingsPage(params: {
       <div class="rows">
         <div class="row settings-row">
           <div><div class="row-title">Sign out</div><div class="row-desc">End this browser session.</div></div>
-          <button type="button" class="btn danger" onclick="window.openSignOutModal ? window.openSignOutModal() : (window.location.href='/auth/logout')">${renderSvg("log-out", 15)}<span>Sign out</span></button>
+          <button type="button" class="btn danger danger-zone-btn" onclick="window.openSignOutModal ? window.openSignOutModal() : (window.location.href='/auth/logout')">${renderSvg("log-out", 15)}<span>Sign out</span></button>
         </div>
         <div class="row settings-row">
           <div><div class="row-title danger">Delete account</div><div class="row-desc">Scheduled for removal after a 30-day grace period.</div></div>
-          <button type="button" class="btn danger" onclick="openDeleteAccountModal()">${renderSvg("trash", 15)}<span>Delete</span></button>
+          <button type="button" class="btn danger danger-zone-btn" onclick="openDeleteAccountModal()">${renderSvg("trash", 15)}<span>Delete account</span></button>
         </div>
       </div>
     </div>
@@ -413,7 +413,7 @@ export function renderSettingsPage(params: {
             <div class="row-title">Lock global tool changes <span id="globalLockBadge" class="badge${globalLocked ? " success" : ""}" style="margin-left:6px;">${globalLocked ? "Locked" : "Unlocked"}</span></div>
             <div class="row-desc">Prevent global changes from affecting existing API keys.</div>
           </div>
-          <button type="button" id="globalLockBtn" class="btn" data-locked="${globalLocked ? "true" : "false"}" onclick="toggleGlobalLock()">${renderSvg(globalLocked ? "unlock" : "lock", 15)}<span>${globalLocked ? "Unlock" : "Lock"}</span></button>
+          <button type="button" id="globalLockBtn" class="btn friendly-zone-btn" data-locked="${globalLocked ? "true" : "false"}" onclick="toggleGlobalLock()">${renderSvg(globalLocked ? "unlock" : "lock", 15)}<span>${globalLocked ? "Unlock changes" : "Lock changes"}</span></button>
         </div>
       </div>
     </div>
@@ -499,7 +499,6 @@ export function renderSettingsPage(params: {
     <div class="panel settings-panel">
       <div class="settings-panel-head" style="margin-bottom:8px;">
         <h2 class="panel-title">Capabilities</h2>
-        <span class="settings-gemini-badge">${renderSvg("settings-gemini", 13)}<span>MCP</span></span>
       </div>
       <div class="rows">
         <div class="row settings-row">
@@ -838,7 +837,7 @@ export function renderSettingsPage(params: {
             <div class="row-title">Browser alerts <span id="browserNotifBadge" class="badge" style="margin-left:6px;">Off</span></div>
             <div class="row-desc">Alerts for sign-ins, keys, and account changes.</div>
           </div>
-          <button type="button" id="browserNotifToggleBtn" class="btn" onclick="window.krixNotifications && window.krixNotifications.toggle()">${renderSvg("settings-bell", 15)}<span>Enable</span></button>
+          <button type="button" id="browserNotifToggleBtn" class="btn friendly-zone-btn" onclick="window.krixNotifications && window.krixNotifications.toggle()">${renderSvg("settings-bell", 15)}<span>Enable</span></button>
         </div>
       </div>
     </div>
@@ -855,77 +854,74 @@ export function renderSettingsPage(params: {
         const safeName = escapeHtml(v.name);
         const safeVal = escapeHtml(v.value);
         const safeNote = escapeHtml(v.note || "");
-        const jsName = JSON.stringify(v.name).replace(/'/g, "\'");
         return `
-        <div class="row settings-row" data-env-name="${safeName}">
-          <div style="min-width:0;">
-            <div class="row-title mono" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span>${safeName}</span>
-              ${v.secret !== false ? `<span class="badge" style="font-size:11px;">Secret</span>` : ""}
+        <div class="row settings-row env-item-row" data-env-name="${safeName}">
+          <div class="env-item-main">
+            <div class="env-item-head">
+              <span class="row-title mono">${safeName}</span>
+              ${v.secret !== false ? `<span class="env-type-tag">Secret</span>` : `<span class="env-type-tag">Plain</span>`}
             </div>
-            <div class="row-desc mono env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(masked)}</div>
+            <div class="row-desc mono env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
             ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
           </div>
-          <div class="cluster" style="gap:4px; flex-shrink:0;">
+          <div class="env-item-actions">
             <button type="button" class="btn ghost icon" onclick="toggleEnvRowReveal(this)" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
             <button type="button" class="btn ghost icon" onclick="copyEnvRowValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 15)}</button>
             <button type="button" class="btn ghost icon" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 15)}</button>
-            <button type="button" class="btn ghost icon" onclick="deleteGlobalEnvVar(${jsName})" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
+            <button type="button" class="btn ghost icon" data-name="${safeName}" onclick="deleteGlobalEnvVar(this.dataset.name)" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
           </div>
         </div>`;
       }).join("")}</div>`
     : `<div class="empty" style="padding:28px 16px;">No global environment variables configured yet.</div>`;
 
   const envHtml = `
-    ${pageHead("Environment variables", "Global variables injected into every sandbox by default.", "statusEnv")}
+    ${pageHead("Environment variables", "Encrypted variables injected into every sandbox shell.", "statusEnv")}
 
     <div class="panel settings-panel">
-      <div class="settings-panel-head" style="margin-bottom:14px;">
+      <div class="settings-panel-head" style="margin-bottom:16px;">
         <div>
           <h2 class="panel-title" id="envFormTitle">Add variable</h2>
-          <p class="settings-sub">Encrypted at rest and available to all API keys as <code class="mono">$NAME</code>.</p>
+          <p class="settings-sub">Stored encrypted and exposed in sandboxes as <code class="mono">$NAME</code>.</p>
         </div>
         <span class="badge tabular">${globalEnvVars.length} / 50</span>
       </div>
 
-      <div class="stack settings-form-stack">
+      <div class="env-editor-grid">
         <div class="field">
-          <label for="envVarName">Name</label>
-          <input type="text" id="envVarName" class="input mono" placeholder="e.g. OPENAI_API_KEY" maxlength="64" autocomplete="off" spellcheck="false">
+          <label for="envVarName">Key</label>
+          <input type="text" id="envVarName" class="input mono" placeholder="OPENAI_API_KEY" maxlength="64" autocomplete="off" spellcheck="false">
         </div>
         <div class="field">
           <label for="envVarValue">Value</label>
           <div class="settings-secret-control">
             <input type="password" id="envVarValue" class="input mono" placeholder="Enter value" autocomplete="new-password">
-            <button type="button" class="btn ghost icon" onclick="toggleEnvInputMask()" title="Show or hide input" aria-label="Show or hide input">${renderSvg("eye", 15)}</button>
+            <button type="button" class="btn ghost icon" onclick="toggleEnvInputMask()" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
           </div>
         </div>
-        <div class="field">
-          <label for="envVarNote">Note (optional)</label>
-          <input type="text" id="envVarNote" class="input" placeholder="What this variable is used for" maxlength="80">
-        </div>
-        <div class="row settings-row" style="padding:4px 0; border:0;">
-          <div>
-            <div class="row-title">Mask value in UI</div>
-            <div class="row-desc">Hide value behind dots until revealed.</div>
-          </div>
-          <label class="switch krix-switch"><input type="checkbox" id="envVarSecret" checked><span class="krix-slider"></span></label>
+        <div class="field env-editor-full">
+          <label for="envVarNote">Note <span style="color:var(--fg-3); font-weight:400;">(optional)</span></label>
+          <input type="text" id="envVarNote" class="input" placeholder="Short description for this variable" maxlength="80">
         </div>
       </div>
 
-      <div class="cluster" style="justify-content:flex-end; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-subtle);">
-        <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
-        <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Add variable</button>
+      <div class="env-editor-footer">
+        <label class="env-mask-toggle">
+          <span class="switch krix-switch"><input type="checkbox" id="envVarSecret" checked><span class="krix-slider"></span></span>
+          <span>Mask value</span>
+        </label>
+        <div class="cluster" style="gap:8px;">
+          <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
+          <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Save variable</button>
+        </div>
       </div>
     </div>
 
     <div class="panel settings-panel">
-      <div class="settings-panel-head" style="margin-bottom:10px;">
+      <div class="settings-panel-head" style="margin-bottom:12px;">
         <div>
-          <h2 class="panel-title">Global variables</h2>
-          <p class="settings-sub">Inherited by every key unless overridden in API Key Settings.</p>
+          <h2 class="panel-title">Configured variables</h2>
+          <p class="settings-sub">Available across all workspaces by default.</p>
         </div>
-        <a href="/api" class="btn secondary sm">Per-key</a>
       </div>
       ${envRowsHtml}
     </div>
@@ -1042,6 +1038,20 @@ export function renderSettingsPage(params: {
       .settings-hint { font-size: 12px; color: var(--fg-3); line-height: 1.4; }
       .settings-divider { height: 1px; background: var(--border-subtle); margin: 16px 0; }
       .settings-form-stack { gap: 14px; }
+      .env-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .env-editor-full { grid-column: 1 / -1; }
+      .env-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); flex-wrap: wrap; }
+      .env-mask-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--fg-2); cursor: pointer; user-select: none; }
+      .env-item-main { min-width: 0; flex: 1; }
+      .env-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .env-type-tag { font-size: 11px; color: var(--fg-3); background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); padding: 1px 7px; }
+      .env-var-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+      .env-item-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      @media (max-width: 640px) {
+        .env-editor-grid { grid-template-columns: 1fr; }
+        .env-editor-footer { flex-direction: column; align-items: stretch; }
+        .env-editor-footer .cluster { justify-content: flex-end; }
+      }
       .settings-field-label { display: inline-flex; align-items: center; gap: 7px; }
       .tabular { font-variant-numeric: tabular-nums; }
 
@@ -1631,7 +1641,7 @@ export function renderSettingsPage(params: {
         if (menu) {
           menu.innerHTML = preset.options.map((n) => {
             const sel = n === nearest;
-            return '<button type="button" class="krix-dropdown-option' + (sel ? ' selected' : '') + '" data-value="' + n + '" role="option" aria-selected="' + (sel ? 'true' : 'false') + '" onclick="selectCustomDropdownOption(\'prefUiPageSize\', \'' + n + '\', \'' + n + ' items\')"><span>' + n + ' items</span></button>';
+            return '<button type="button" class="krix-dropdown-option' + (sel ? ' selected' : '') + '" data-value="' + n + '" role="option" aria-selected="' + (sel ? 'true' : 'false') + '" onclick="selectCustomDropdownOption(this.dataset.dd, this.dataset.value, this.dataset.label)" data-dd="prefUiPageSize" data-label="' + n + ' items"><span>' + n + ' items</span></button>';
           }).join('');
         }
         if (labelEl) labelEl.textContent = nearest + ' items';
@@ -1825,7 +1835,7 @@ export function renderSettingsPage(params: {
         if (noteEl) noteEl.value = '';
         if (secEl) secEl.checked = true;
         if (titleEl) titleEl.textContent = 'Add global variable';
-        if (saveBtn) saveBtn.textContent = 'Add variable';
+        if (saveBtn) saveBtn.textContent = 'Save variable';
         if (cancelBtn) cancelBtn.hidden = true;
       }
       async function saveGlobalEnvVar() {
@@ -2038,7 +2048,7 @@ export function renderSettingsPage(params: {
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Failed to update');
           btn.dataset.locked = nextLocked ? 'true' : 'false';
-          btn.innerHTML = (nextLocked ? UNLOCK_SVG : LOCK_SVG) + '<span>' + (nextLocked ? 'Unlock' : 'Lock') + '</span>';
+          btn.innerHTML = (nextLocked ? UNLOCK_SVG : LOCK_SVG) + '<span>' + (nextLocked ? 'Unlock changes' : 'Lock changes') + '</span>';
           const badge = document.getElementById('globalLockBadge');
           if (badge) {
             badge.textContent = nextLocked ? 'Locked' : 'Unlocked';
@@ -2130,16 +2140,18 @@ export function renderSettingsPage(params: {
 
         const pageSize = getSettingsToolsPageSize();
         const totalPages = Math.max(1, Math.ceil(matched.length / pageSize));
-        if (currentSettingsToolsPage > totalPages) currentSettingsToolsPage = totalPages;
+        currentSettingsToolsPage = Math.min(Math.max(1, currentSettingsToolsPage), totalPages);
         const start = (currentSettingsToolsPage - 1) * pageSize;
-        const visible = new Set(matched.slice(start, start + pageSize));
-        rows.forEach(r => { r.style.display = visible.has(r) ? '' : 'none'; });
+        const pageItems = matched.slice(start, start + pageSize);
+        const visible = new Set(pageItems);
+        rows.forEach(r => { r.style.display = visible.has(r) ? 'flex' : 'none'; });
         const info = document.getElementById('settingsToolsPageInfo');
-        if (info) info.textContent = 'Page ' + currentSettingsToolsPage + ' of ' + totalPages;
+        const end = start + pageItems.length;
+        if (info) info.textContent = matched.length ? (window.innerWidth <= 640 ? ('Page ' + currentSettingsToolsPage + ' of ' + totalPages) : ('Showing ' + (start + 1) + '–' + end + ' of ' + matched.length + ' tools · Page ' + currentSettingsToolsPage + ' of ' + totalPages)) : 'No matching tools';
         const prev = document.getElementById('settingsToolsPrev');
         const next = document.getElementById('settingsToolsNext');
-        if (prev) prev.disabled = currentSettingsToolsPage <= 1;
-        if (next) next.disabled = currentSettingsToolsPage >= totalPages;
+        if (prev) prev.disabled = currentSettingsToolsPage <= 1 || !matched.length;
+        if (next) next.disabled = currentSettingsToolsPage >= totalPages || !matched.length;
       }
 
       function filterToolRows() { currentSettingsToolsPage = 1; applyToolFilters(); }
