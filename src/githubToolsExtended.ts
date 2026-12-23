@@ -28,9 +28,12 @@ import {
   sanitizeUntrustedPayload,
 } from "./sanitize.js";
 
+import type { UserPreferences } from "./userSettings.js";
+
 export interface ExtendedGitHubOptions {
   lockdown?: boolean;
   sanitizeUntrusted?: boolean;
+  getPreferences?: () => UserPreferences;
 }
 
 function resolveTarget(
@@ -1338,7 +1341,7 @@ export function registerExtendedGitHubTools(
         owner: z.string().optional(),
         repo: z.string().optional(),
         pull_number: z.number(),
-        merge_method: z.enum(["MERGE", "SQUASH", "REBASE"]).optional().default("SQUASH"),
+        merge_method: z.enum(["MERGE", "SQUASH", "REBASE"]).optional(),
       },
       annotations: getToolAnnotations("enable_pull_request_auto_merge"),
     },
@@ -1359,7 +1362,7 @@ export function registerExtendedGitHubTools(
           query: mutation,
           variables: {
             prId: pr.data.node_id,
-            method: args.merge_method || "SQUASH",
+            method: args.merge_method || (options.getPreferences?.().preferSquashMerge === false ? "MERGE" : "SQUASH"),
           },
         });
         return formatOptimizedResponse(

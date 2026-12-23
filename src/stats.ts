@@ -2592,6 +2592,55 @@ export class StatsTracker {
           scopedChunk[day].tools += Number(tools || 0);
         }
       }
+      // Also merge archived >60-day history from MongoDB companion collection if available
+      if (this.mongoDb) {
+        try {
+          const doc = await this.mongoDb
+            .collection("krix_stats_history")
+            .findOne({ _id: `history_${monthKey}` as any });
+          if (doc && doc.byKey && typeof doc.byKey === "object") {
+            for (const [kId, dayRecs] of Object.entries(doc.byKey as Record<string, any>)) {
+              if (allowedKeyIds && !allowedKeyIds.has(kId)) continue;
+              if (
+                selectedKeyId &&
+                selectedKeyId !== "all" &&
+                kId !== selectedKeyId &&
+                kId.toLowerCase() !== selectedKeyId.toLowerCase()
+              ) {
+                continue;
+              }
+              for (const [day, m] of Object.entries((dayRecs || {}) as Record<string, any>)) {
+                if (!day.startsWith(monthKey) || scopedChunk[day]) continue;
+                scopedChunk[day] = {
+                  requests: Number(m?.requests || 0),
+                  tools: Number(m?.tools || 0),
+                  errors: Number(m?.errors || 0),
+                };
+              }
+            }
+          } else if (
+            doc &&
+            doc.daily &&
+            (!selectedKeyId || selectedKeyId === "all") &&
+            Object.keys(scopedChunk).length === 0 &&
+            (!allowedKeyIds || allowedKeyIds.has("primary-key"))
+          ) {
+            for (const [day, m] of Object.entries(doc.daily as Record<string, any>)) {
+              if (!day.startsWith(monthKey)) continue;
+              scopedChunk[day] = {
+                requests: Number(m?.requests || 0),
+                tools: Number(m?.tools || 0),
+                errors: Number(m?.errors || 0),
+              };
+            }
+          }
+        } catch (err: any) {
+          console.warn(
+            "[stats] failed to lazy-load scoped historical chunk for " + monthKey,
+            err?.message || err,
+          );
+        }
+      }
       return scopedChunk;
     }
     const inMemory: Record<
@@ -2671,23 +2720,46 @@ export class StatsTracker {
         }
       }
 
+      const historicalByKeyByMonth: Record<
+        string,
+        Record<string, Record<string, { requests: number; tools: number; errors: number }>>
+      > = {};
+      for (const k of this.keys.values()) {
+        for (const [dayKey, reqs] of Object.entries(k.daily || {})) {
+          if (dayKey >= cutoffKey) continue;
+          const mKey = dayKey.slice(0, 7);
+          if (!historicalByKeyByMonth[mKey]) historicalByKeyByMonth[mKey] = {};
+          if (!historicalByKeyByMonth[mKey][k.keyId]) historicalByKeyByMonth[mKey][k.keyId] = {};
+          historicalByKeyByMonth[mKey][k.keyId][dayKey] = {
+            requests: Number(reqs || 0),
+            tools: Number(k.dailyTools?.[dayKey] || 0),
+            errors: Number(k.dailyErrors?.[dayKey] || 0),
+          };
+        }
+      }
+      const archiveMonths = new Set([
+        ...Object.keys(historicalDailyByMonth),
+        ...Object.keys(historicalByKeyByMonth),
+      ]);
+
       if (
         this.mongoConnected &&
         this.mongoDb &&
-        Object.keys(historicalDailyByMonth).length > 0
+        archiveMonths.size > 0
       ) {
         try {
           const historyColl = this.mongoDb.collection("krix_stats_history");
-          for (const [monthKey, chunk] of Object.entries(
-            historicalDailyByMonth,
-          )) {
+          for (const monthKey of archiveMonths) {
+            const chunk = historicalDailyByMonth[monthKey] || {};
+            const byKey = historicalByKeyByMonth[monthKey] || {};
             await historyColl.updateOne(
               { _id: `history_${monthKey}` as any },
               {
                 $set: {
                   _id: `history_${monthKey}` as any,
                   month: monthKey,
-                  daily: chunk,
+                  ...(Object.keys(chunk).length > 0 ? { daily: chunk } : {}),
+                  ...(Object.keys(byKey).length > 0 ? { byKey } : {}),
                   updatedAt: new Date(),
                 },
               },

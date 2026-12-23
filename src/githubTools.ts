@@ -1200,15 +1200,17 @@ export function registerGitHubTools(server: McpServer, octokit: Octokit, session
 
   reg('create_pull_request', {
     description: 'Create pull request.',
-    inputSchema: { owner: z.string().optional(), repo: z.string().optional(), title: z.string(), body: z.string().optional(), head: z.string(), base: z.string().optional() },
+    inputSchema: { owner: z.string().optional(), repo: z.string().optional(), title: z.string(), body: z.string().optional(), head: z.string(), base: z.string().optional(), draft: z.boolean().optional() },
     annotations: getToolAnnotations('create_pull_request')
   }, async (args: any) => {
-    const { owner, repo, title, body, head, base } = args;
+    const { owner, repo, title, body, head, base, draft } = args;
     try {
+      const prefs = options.getPreferences?.() || {};
+      const isDraft = typeof draft === 'boolean' ? draft : Boolean(prefs.defaultPrDraft);
       const target = resolveRepo(owner, repo, sessionId);
       const baseBranch = base || (await getDefaultBranch(octokit, target, sessionId));
-      const res = await octokit.pulls.create({ owner: target.owner, repo: target.repo, title, body, head, base: baseBranch });
-      return formatOptimizedResponse(`PR #${res.data.number} created.`);
+      const res = await octokit.pulls.create({ owner: target.owner, repo: target.repo, title, body, head, base: baseBranch, draft: isDraft });
+      return formatOptimizedResponse(`${isDraft ? 'Draft ' : ''}PR #${res.data.number} created.`);
     } catch (err) { return handleGitHubError(err); }
   });
 
@@ -1271,14 +1273,17 @@ export function registerGitHubTools(server: McpServer, octokit: Octokit, session
 
   reg('merge_pull_request', {
     description: 'Merge PR.',
-    inputSchema: { owner: z.string().optional(), repo: z.string().optional(), pull_number: z.number() },
+    inputSchema: { owner: z.string().optional(), repo: z.string().optional(), pull_number: z.number(), merge_method: z.enum(['merge', 'squash', 'rebase']).optional() },
     annotations: getToolAnnotations('merge_pull_request')
   }, async (args: any) => {
-    const { owner, repo, pull_number } = args;
+    const { owner, repo, pull_number, merge_method } = args;
     try {
+      const prefs = options.getPreferences?.() || {};
+      const method = merge_method || (prefs.preferSquashMerge === false ? 'merge' : 'squash');
       const target = resolveRepo(owner, repo, sessionId);
-      const res = await octokit.pulls.merge({ owner: target.owner, repo: target.repo, pull_number });
-      return formatOptimizedResponse(`Merged PR #${pull_number}`);
+      await octokit.pulls.merge({ owner: target.owner, repo: target.repo, pull_number, merge_method: method });
+      const hint = prefs.autoDeleteBranchHint !== false ? ' (Tip: delete the merged feature branch to keep the repo tidy.)' : '';
+      return formatOptimizedResponse(`Merged PR #${pull_number} via ${method}.${hint}`);
     } catch (err) { return handleGitHubError(err); }
   });
 

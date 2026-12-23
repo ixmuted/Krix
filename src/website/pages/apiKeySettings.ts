@@ -185,11 +185,6 @@ export function renderApiKeySettingsPage(params: {
   const renderSecret = String(settings.customRenderToken || "");
   const keyEnvVars: Array<{ name: string; value: string; secret?: boolean; note?: string; updatedAt?: number }> =
     Array.isArray(settings.envVars) ? settings.envVars : [];
-  const globalEnvVars: Array<{ name: string; value: string; secret?: boolean; note?: string; updatedAt?: number }> =
-    !params.isWorkspaceKey && Array.isArray(params.globalKeySettings?.envVars)
-      ? params.globalKeySettings.envVars
-      : [];
-  const keyEnvNameSet = new Set(keyEnvVars.map((v) => v.name));
   const maskEnvVal = (val: string, secret = true) => {
     if (!secret) return val.length > 44 ? val.slice(0, 44) + "…" : val;
     if (!val) return "Empty";
@@ -213,122 +208,97 @@ export function renderApiKeySettingsPage(params: {
   }
 
   // ---------------------------------------------------------------------------
-  // Shared Key Header + Section Switcher (zero back-arrow buttons)
+  // Unified Single-Group Sidebar Navigation (all 5 sections in one group)
   // ---------------------------------------------------------------------------
 
+  const activeSection: Exclude<ApiKeySettingsSection, "hub"> =
+    section === "hub" ? "identity" : section;
+
   const sectionLabels: Record<ApiKeySettingsSection, string> = {
-    hub: keyName,
+    hub: "Identity & tokens",
     identity: "Identity & tokens",
     credentials: "Credential overrides",
     env: "Environment variables",
     tools: "Tool permissions",
-    controls: "Key controls",
+    controls: "Controls & access",
   };
 
-  const keyHeaderHtml = section === "hub"
-    ? `
-    <div class="page-head ks-hub-head">
-      <div style="min-width:0; width:100%;">
-        <div class="cluster" style="gap:12px; align-items:center;">
-          <div class="logo-tile" style="width:40px; height:40px; flex-basis:40px;">${keyLogoHtml}</div>
-          <h1 class="page-title">${keyName}</h1>
-        </div>
-        <div class="anthropic-id-pill">
-          <code class="anthropic-id-val">${keyId}</code>
-        </div>
-      </div>
-    </div>
-    <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>`
-    : `
-    <div class="page-head ks-sub-head">
-      <div style="min-width:0;">
-        <div class="ks-sub-kicker">
-          <a href="${sectionHref("hub")}" class="ks-sub-parent">${keyName}</a>
-          <span class="ks-sub-sep">/</span>
-          <span>${sectionLabels[section]}</span>
-        </div>
-        <h1 class="page-title">${sectionLabels[section]}</h1>
-      </div>
-    </div>
-    <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>`;
+  const sidebarItems: Array<{
+    sec: Exclude<ApiKeySettingsSection, "hub">;
+    icon: string;
+    label: string;
+    keywords: string;
+  }> = [
+    {
+      sec: "identity",
+      icon: "settings-account",
+      label: "Identity & tokens",
+      keywords: "identity tokens api secret client id overview status metadata",
+    },
+    {
+      sec: "credentials",
+      icon: "key",
+      label: "Credential overrides",
+      keywords: "credentials overrides github token render api key provider",
+    },
+    {
+      sec: "env",
+      icon: "settings-env",
+      label: "Environment variables",
+      keywords: "environment variables env secrets sandbox key scoped",
+    },
+    {
+      sec: "tools",
+      icon: "settings-tools",
+      label: "Tool permissions",
+      keywords: "tools permissions mcp github sandbox render code graph allow",
+    },
+    {
+      sec: "controls",
+      icon: "settings-guardrails",
+      label: "Controls & access",
+      keywords: "controls access status disable enable rename reset delete revoke danger",
+    },
+  ];
 
-  const navTile = (
-    href: string,
-    icon: string,
-    title: string,
-    desc: string,
-    pill = "",
-    dotClass = "",
-  ) => `
-    <a href="${href}" class="ks-nav-tile">
-      <span class="ks-nav-icon">${renderSvg(icon, 18)}</span>
-      <span class="ks-nav-body">
-        <span class="ks-nav-title">${escapeHtml(title)}</span>
-        <span class="ks-nav-desc">${escapeHtml(desc)}</span>
-      </span>
-      ${pill ? `<span class="ks-tile-pill">${dotClass ? `<span class="ks-mini-dot ${dotClass}"></span>` : ""}<span>${escapeHtml(pill)}</span></span>` : ""}
-      <span class="ks-nav-chevron">${renderSvg("chevron-right", 16)}</span>
-    </a>`;
-
-  // ---------------------------------------------------------------------------
-  // Section: Hub (Overview)
-  // ---------------------------------------------------------------------------
-
-  const hubHtml = `
-    <div class="key-metadata-grid">
-      <div class="stat key-status-top-card">
-        <div><div class="key-meta-label">Key Status</div><div id="keyStatusText" class="key-meta-value" style="color:${isKeyDisabled ? "var(--error)" : "var(--success)"};">${isKeyDisabled ? "Disabled" : "Active"}</div></div>
-      </div>
-      <div class="stat"><div class="key-meta-label">Created Date</div><div class="key-meta-value">${escapeHtml(createdDate)}</div></div>
-      <div class="stat"><div class="key-meta-label">Connected App</div><div class="key-meta-value">${appName}</div></div>
-      <div class="stat"><div class="key-meta-label">Total Invocations</div><div class="key-meta-value">${requestCount} calls</div></div>
-      <div class="stat"><div class="key-meta-label">Last Active</div><div class="key-meta-value">${escapeHtml(lastActive)}</div></div>
-    </div>
-
-    <div class="ks-group-label">Configuration</div>
-    <div class="ks-tile-group">
-      ${navTile(
-        sectionHref("identity"),
-        "settings-account",
-        "Identity & tokens",
-        "API secret and client ID",
-      )}
-      ${navTile(
-        sectionHref("credentials"),
-        "key",
-        "Credential overrides",
-        "Custom GitHub and Render tokens",
-      )}
-      ${navTile(
-        sectionHref("env"),
-        "settings-env",
-        "Environment variables",
-        "Key-scoped sandbox variables",
-      )}
-      ${navTile(
-        sectionHref("tools"),
-        "settings-tools",
-        "Tool permissions",
-        "Allowed tools for this key",
-      )}
-    </div>
-
-    <div class="ks-group-label">Management</div>
-    <div class="ks-tile-group">
-      ${navTile(
-        sectionHref("controls"),
-        "settings-guardrails",
-        "Controls & access",
-        "Status, rename, reset, and revoke",
-      )}
-    </div>
-  `;
+  const sidebarNavHtml = `<div class="ks-nav-group">${sidebarItems
+    .map(
+      (item) =>
+        `<a href="${sectionHref(item.sec)}" class="ks-nav-item${activeSection === item.sec ? " active" : ""}" data-ks-search="${escapeHtml(`${item.label} ${item.keywords}`.toLowerCase())}">` +
+        `<span class="ks-nav-icon">${renderSvg(item.icon, 16)}</span>` +
+        `<span>${escapeHtml(item.label)}</span>` +
+        `</a>`,
+    )
+    .join("")}</div>`;
 
   // ---------------------------------------------------------------------------
-  // Section: Identity & tokens
+  // Section: Identity & tokens (default view with compact key overview)
   // ---------------------------------------------------------------------------
 
   const identityHtml = `
+    <div class="ks-overview-strip">
+      <div class="ks-meta-chip">
+        <span class="ks-meta-k">Status</span>
+        <span class="ks-meta-v" style="color:${isKeyDisabled ? "var(--error)" : "var(--success)"};">${isKeyDisabled ? "Disabled" : "Active"}</span>
+      </div>
+      <div class="ks-meta-chip">
+        <span class="ks-meta-k">App</span>
+        <span class="ks-meta-v">${appName}</span>
+      </div>
+      <div class="ks-meta-chip">
+        <span class="ks-meta-k">Calls</span>
+        <span class="ks-meta-v tabular">${requestCount}</span>
+      </div>
+      <div class="ks-meta-chip">
+        <span class="ks-meta-k">Created</span>
+        <span class="ks-meta-v">${escapeHtml(createdDate)}</span>
+      </div>
+      <div class="ks-meta-chip">
+        <span class="ks-meta-k">Last active</span>
+        <span class="ks-meta-v">${escapeHtml(lastActive)}</span>
+      </div>
+    </div>
+
     <section class="panel ks-panel">
       <h2 class="panel-title">Key identity</h2>
       <p class="ks-sub" style="margin-bottom:16px;">Credentials used by clients to authenticate with this key.</p>
@@ -546,57 +516,48 @@ export function renderApiKeySettingsPage(params: {
 
 
   // ---------------------------------------------------------------------------
-  // Section: Environment variables (Key-only + Inherited Global)
+  // Section: Environment variables (Key-scoped only)
   // ---------------------------------------------------------------------------
 
   const keyEnvRowsHtml = keyEnvVars.length > 0
-    ? `<div class="rows env-rows-list">${keyEnvVars.map((v) => {
-        const masked = maskEnvVal(v.value, v.secret !== false);
-        const safeName = escapeHtml(v.name);
-        const safeVal = escapeHtml(v.value);
-        const safeNote = escapeHtml(v.note || "");
-        return `
-        <div class="row ks-row env-item-row" data-env-name="${safeName}">
-          <div class="env-item-main">
-            <div class="row-title mono">${safeName}</div>
-            <div class="row-desc mono ks-env-val env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
-            ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
-          </div>
-          <div class="env-kebab-wrap">
-            <button type="button" class="krix-kebab-trigger" onclick="toggleKsEnvKebab(this, event)" aria-haspopup="menu" aria-expanded="false" aria-label="Variable actions">${renderSvg("more-vertical", 16)}</button>
-            <div class="env-kebab-menu" role="menu" hidden>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleKsEnvReveal(this)"><span class="env-reveal-icon">${renderSvg("eye", 15)}</span><span class="env-reveal-label">Show value</span></button>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="copyKsEnvValue(this)">${renderSvg("copy", 15)}<span>Copy value</span></button>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="editKeyEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}">${renderSvg("edit", 15)}<span>Edit</span></button>
-              <div class="krix-dropdown-divider"></div>
-              <button type="button" class="krix-dropdown-item danger" role="menuitem" data-name="${safeName}" onclick="openKsDeleteEnvModal(this.dataset.name)">${renderSvg("trash", 15)}<span>Delete</span></button>
+    ? `<div class="env-vault-card">
+        <div class="env-vault-head">
+          <span>Variable</span>
+          <span>Value</span>
+          <span class="env-vault-head-actions">Actions</span>
+        </div>
+        <div class="env-vault-list">${keyEnvVars.map((v) => {
+          const masked = maskEnvVal(v.value, v.secret !== false);
+          const safeName = escapeHtml(v.name);
+          const safeVal = escapeHtml(v.value);
+          const safeNote = escapeHtml(v.note || "");
+          return `
+          <div class="env-vault-row" data-env-name="${safeName}">
+            <div class="env-vault-key-col">
+              <code class="env-vault-key mono" title="${safeName}">${safeName}</code>
+              ${safeNote ? `<span class="env-vault-note" title="${safeNote}">${safeNote}</span>` : ""}
             </div>
-          </div>
-        </div>`;
-      }).join("")}</div>`
-    : `<div class="empty" style="padding:24px 16px;">No ${params.isWorkspaceKey ? "global" : "key-only"} environment variables configured yet.</div>`;
-
-  const inheritedEnvRowsHtml = !params.isWorkspaceKey
-    ? (globalEnvVars.length > 0
-        ? `<div class="rows">${globalEnvVars.map((v) => {
-            const overridden = keyEnvNameSet.has(v.name);
-            const masked = maskEnvVal(v.value, v.secret !== false);
-            return `
-            <div class="row ks-row"${overridden ? ' style="opacity:0.65;"' : ""}>
-              <div class="env-item-main">
-                <div class="row-title mono">${escapeHtml(v.name)}</div>
-                <div class="row-desc mono env-var-val">${escapeHtml(masked)}</div>
-                ${v.note ? `<div class="list-meta" style="margin-top:2px;">${escapeHtml(v.note)}</div>` : ""}
-              </div>
-              <span class="badge${overridden ? "" : " success"}">${overridden ? "Overridden" : "Inherited"}</span>
-            </div>`;
-          }).join("")}</div>`
-        : `<div class="empty" style="padding:24px 16px;">No inherited global variables.</div>`)
-    : "";
+            <div class="env-vault-val-col">
+              <code class="env-vault-val mono ks-env-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</code>
+            </div>
+            <div class="env-vault-actions">
+              <button type="button" class="btn ghost icon sm" onclick="toggleKsEnvReveal(this)" title="Show value" aria-label="Show value"><span class="env-reveal-icon">${renderSvg("eye", 14)}</span></button>
+              <button type="button" class="btn ghost icon sm" onclick="copyKsEnvValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 14)}</button>
+              <button type="button" class="btn ghost icon sm" onclick="editKeyEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 14)}</button>
+              <button type="button" class="btn ghost icon sm danger-icon" data-name="${safeName}" onclick="openKsDeleteEnvModal(this.dataset.name)" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 14)}</button>
+            </div>
+          </div>`;
+        }).join("")}</div>
+      </div>`
+    : `<div class="env-vault-empty">
+        <div style="color:var(--fg-3);">${renderSvg("settings-env", 20)}</div>
+        <div style="font-size:13.5px; font-weight:500; color:var(--fg);">No ${params.isWorkspaceKey ? "global" : "key"} variables yet</div>
+        <div style="font-size:12.5px; color:var(--fg-3);">Add a variable above to inject it into sandboxes for this key.</div>
+      </div>`;
 
   const envHtml = `
     <div class="panel ks-panel" id="ksEnvEditorPanel">
-      <div class="ks-panel-head" style="margin-bottom:16px;">
+      <div class="ks-panel-head" style="margin-bottom:14px;">
         <div>
           <h2 class="panel-title" id="ksEnvFormTitle">Add ${params.isWorkspaceKey ? "global" : "key"} variable</h2>
           <p class="ks-sub">${params.isWorkspaceKey ? "Stored encrypted and injected into every sandbox." : "Scoped strictly to this key. Overrides matching global variables."}</p>
@@ -631,7 +592,7 @@ export function renderApiKeySettingsPage(params: {
       </div>
     </div>
 
-    <div class="panel ks-panel" style="overflow:visible;">
+    <div class="panel ks-panel">
       <div class="ks-panel-head" style="margin-bottom:12px;">
         <div>
           <h2 class="panel-title">${params.isWorkspaceKey ? "Configured variables" : "Key variables"}</h2>
@@ -640,17 +601,6 @@ export function renderApiKeySettingsPage(params: {
       </div>
       ${keyEnvRowsHtml}
     </div>
-
-    ${!params.isWorkspaceKey ? `
-    <div class="panel ks-panel">
-      <div class="ks-panel-head" style="margin-bottom:12px;">
-        <div>
-          <h2 class="panel-title">Inherited global variables</h2>
-          <p class="ks-sub">Applied automatically unless overridden above.</p>
-        </div>
-      </div>
-      ${inheritedEnvRowsHtml}
-    </div>` : ""}
 
     <div id="ksDeleteEnvModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="ksDeleteEnvTitle" onclick="if(event.target===this) closeKsDeleteEnvModal()">
       <div class="modal-card">
@@ -665,7 +615,7 @@ export function renderApiKeySettingsPage(params: {
   `;
 
   const bodyBySection: Record<ApiKeySettingsSection, string> = {
-    hub: hubHtml,
+    hub: identityHtml,
     identity: identityHtml,
     credentials: credentialsHtml,
     env: envHtml,
@@ -675,31 +625,56 @@ export function renderApiKeySettingsPage(params: {
 
   const content = `
     <style>
-      .ks-shell {
-        max-width: 100%;
-        margin: 0 auto;
-        width: 100%;
+      main.main {
+        padding-top: 20px !important;
+        padding-bottom: 28px !important;
+        max-width: 100% !important;
       }
       .tabular { font-variant-numeric: tabular-nums; }
 
-      /* Unified key hero + segmented section bar */
-      .ks-hero {
+      /* Claude-style centered modal card (not full-screen on desktop or mobile) */
+      .ks-stage {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        width: 100%;
+        padding: 12px 16px 24px;
+        box-sizing: border-box;
+      }
+      .ks-dialog {
+        width: 100%;
+        max-width: 900px;
+        height: min(690px, calc(100dvh - 104px));
+        min-height: 520px;
         background: var(--bg-surface-0);
         border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-xl);
-        margin-bottom: 18px;
+        border-radius: 14px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+        display: flex;
+        flex-direction: column;
         overflow: hidden;
       }
-      .ks-hero-top {
+      .ks-header {
+        height: 54px;
+        min-height: 54px;
+        padding: 0 14px 0 18px;
         display: flex;
         align-items: center;
-        gap: 14px;
-        padding: 18px 20px 16px;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--bg-surface-0);
       }
-      .ks-logo-tile {
-        width: 44px;
-        height: 44px;
-        border-radius: var(--radius-lg);
+      .ks-header-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .ks-header-logo {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
         background: var(--bg-surface-2);
         border: 1px solid var(--border-subtle);
         display: inline-flex;
@@ -708,32 +683,28 @@ export function renderApiKeySettingsPage(params: {
         flex-shrink: 0;
         color: var(--fg-2);
       }
-      .ks-hero-body { flex: 1; min-width: 0; }
-      .ks-hero-title-row {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
-      }
-      .ks-hero-title {
-        font-size: 19px;
+      .ks-header-title {
+        font-size: 14.5px;
         font-weight: 600;
-        letter-spacing: -0.02em;
         color: var(--fg);
+        letter-spacing: -0.01em;
         margin: 0;
-        line-height: 1.25;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .ks-status-pill {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        font-size: 12px;
+        gap: 5px;
+        font-size: 11.5px;
         font-weight: 500;
-        padding: 2px 9px;
+        padding: 2px 8px;
         border-radius: var(--radius-full);
         border: 1px solid var(--border-subtle);
         background: var(--bg-surface-1);
         color: var(--fg-2);
+        flex-shrink: 0;
       }
       .ks-status-dot {
         width: 6px;
@@ -745,75 +716,13 @@ export function renderApiKeySettingsPage(params: {
       .ks-status-pill.is-off .ks-status-dot { background: var(--error); }
       .ks-status-pill.is-off { color: var(--error); border-color: color-mix(in srgb, var(--error) 30%, var(--border-subtle)); }
 
-      .ks-hero-meta {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-top: 6px;
-        font-size: 12.5px;
-        color: var(--fg-3);
-        flex-wrap: wrap;
-      }
-      .ks-id-chip {
+      .ks-header-right {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 2px 8px;
-        border-radius: var(--radius-sm);
-        background: var(--bg-surface-1);
-        border: 1px solid var(--border-subtle);
-        color: var(--fg-2);
-        font-size: 12px;
-        cursor: pointer;
-        max-width: 100%;
-        transition: border-color .12s ease, color .12s ease;
-      }
-      .ks-id-chip:hover { border-color: var(--border-medium); color: var(--fg); }
-      .ks-id-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-      .ks-meta-sep { opacity: 0.45; }
-
-      .ks-hub-head { margin-bottom: 18px !important; }
-      .ks-sub-head { margin-bottom: 18px !important; }
-      .ks-sub-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-3); margin-bottom: 4px; }
-      .ks-sub-parent { color: var(--fg-3); text-decoration: none; transition: color .12s ease; }
-      .ks-sub-parent:hover { color: var(--fg); }
-      .ks-sub-sep { opacity: 0.45; }
-      .env-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-      .env-editor-full { grid-column: 1 / -1; }
-      .env-editor-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); flex-wrap: wrap; }
-      .env-mask-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--fg-2); cursor: pointer; user-select: none; }
-      .env-item-main { min-width: 0; flex: 1; }
-      .env-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-      .env-type-tag { font-size: 11px; color: var(--fg-3); background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); padding: 1px 7px; }
-      .env-var-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-      .env-item-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-      .env-rows-list, .env-item-row { overflow: visible !important; }
-      .env-editor-btns { display: flex; align-items: center; gap: 8px; }
-      .env-kebab-wrap { position: relative; flex-shrink: 0; }
-      .env-kebab-menu {
-        position: absolute;
-        right: 0;
-        top: calc(100% + 4px);
-        min-width: 176px;
-        padding: 4px;
-        border-radius: var(--radius-lg);
-        background: var(--bg-surface-1);
-        border: 1px solid var(--border-medium);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
-        z-index: 50;
-      }
-      .env-kebab-menu[hidden] { display: none !important; }
-      @media (max-width: 640px) {
-        .env-editor-grid { grid-template-columns: 1fr; }
-        .env-editor-footer { flex-direction: column; align-items: stretch; }
-        .env-editor-btns { width: 100%; justify-content: flex-end; }
-        .env-editor-btns .btn { flex: 1; justify-content: center; }
+        gap: 8px;
+        flex-shrink: 0;
       }
       .ks-saved-chip {
-        position: fixed;
-        top: 68px;
-        right: 20px;
-        z-index: 60;
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -823,160 +732,200 @@ export function renderApiKeySettingsPage(params: {
         background: var(--bg-surface-2);
         border: 1px solid var(--border-subtle);
         border-radius: var(--radius-full);
-        padding: 4px 10px;
+        padding: 3px 9px;
         opacity: 0;
-        transform: translateY(-4px);
+        transform: translateY(-2px);
         pointer-events: none;
         transition: opacity .18s ease, transform .18s ease;
-        flex-shrink: 0;
       }
       .ks-saved-chip.is-visible { opacity: 1; transform: translateY(0); }
-
-      /* Section switcher strip inside hero */
-      .ks-subnav {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        padding: 0 14px;
-        border-top: 1px solid var(--border-subtle);
-        background: var(--bg-surface-1);
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-      }
-      .ks-subnav::-webkit-scrollbar { display: none; }
-      .ks-subnav-link {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 11px 12px;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--fg-3);
-        text-decoration: none;
-        white-space: nowrap;
-        flex-shrink: 0;
-        transition: color .12s ease;
-      }
-      .ks-subnav-link:hover { color: var(--fg); }
-      .ks-subnav-link.active { color: var(--fg); }
-      .ks-subnav-link.active::after {
-        content: "";
-        position: absolute;
-        left: 10px;
-        right: 10px;
-        bottom: 0;
-        height: 2px;
-        border-radius: 2px 2px 0 0;
-        background: var(--fg);
-      }
-      .ks-subnav-count {
-        font-size: 11px;
-        padding: 1px 6px;
-        border-radius: var(--radius-full);
-        background: var(--bg-surface-2);
-        color: var(--fg-2);
-      }
-
-      /* Stats grid on overview */
-      .ks-stats-grid { margin-bottom: 20px; }
-      .ks-stats-grid .stat-label { display: inline-flex; align-items: center; gap: 6px; }
-      .ks-stat-denom { font-size: 14px; font-weight: 400; color: var(--fg-3); margin-left: 1px; }
-      .ks-stat-date { font-size: 13.5px !important; line-height: 1.35; }
-
-      /* Hub groups & tiles (matching /settings) */
-      .ks-group-label {
-        font-size: 11.5px;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        color: var(--fg-3);
-        padding: 0 4px;
-        margin: 0 0 8px;
-      }
-      .ks-tile-group {
-        background: var(--bg-surface-0);
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-xl);
-        overflow: hidden;
-        margin-bottom: 18px;
-      }
-      .ks-nav-tile {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 13px 16px;
-        min-height: 60px;
-        text-decoration: none;
-        color: var(--fg);
-        border-bottom: 1px solid var(--border-subtle);
-        transition: background .12s ease;
-      }
-      .ks-nav-tile:last-child { border-bottom: none; }
-      .ks-nav-tile:hover { background: var(--bg-surface-2); }
-      .ks-nav-tile:hover .ks-nav-icon { border-color: var(--border-medium); color: var(--fg); }
-      .ks-nav-tile:hover .ks-nav-chevron { color: var(--fg-2); transform: translateX(2px); }
-      .ks-nav-tile:focus-visible,
-      .ks-subnav-link:focus-visible,
-      .ks-id-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      .ks-nav-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: var(--radius-md);
-        background: var(--bg-surface-2);
-        border: 1px solid var(--border-subtle);
+      .ks-close-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        flex-shrink: 0;
-        color: var(--fg-2);
-        transition: border-color .14s ease, color .14s ease;
-      }
-      .ks-nav-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-      .ks-nav-title { font-size: 14px; font-weight: 500; color: var(--fg); line-height: 1.3; }
-      .ks-nav-desc {
-        font-size: 12.5px;
         color: var(--fg-3);
-        line-height: 1.35;
+        text-decoration: none;
+        transition: background .12s ease, color .12s ease;
+      }
+      .ks-close-btn:hover {
+        background: var(--bg-surface-2);
+        color: var(--fg);
+      }
+
+      .ks-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
+      }
+      .ks-sidebar {
+        width: 232px;
+        min-width: 232px;
+        border-right: 1px solid var(--border-subtle);
+        padding: 12px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--bg-surface-0);
+        overflow: hidden;
+      }
+      .ks-search-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .ks-search-wrap svg {
+        position: absolute;
+        left: 10px;
+        color: var(--fg-3);
+        pointer-events: none;
+      }
+      .ks-search-input {
+        width: 100%;
+        height: 34px;
+        padding: 0 10px 0 32px;
+        border-radius: 8px;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface-1);
+        color: var(--fg);
+        font-size: 13px;
+        font-family: inherit;
+        outline: none;
+        transition: border-color .14s ease, background .14s ease;
+      }
+      .ks-search-input::placeholder { color: var(--fg-3); }
+      .ks-search-input:focus {
+        border-color: var(--border-medium);
+        background: var(--bg-surface-2);
+      }
+      .ks-nav-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 2px;
+        scrollbar-width: thin;
+      }
+      .ks-nav-group {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .ks-nav-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7.5px 10px;
+        border-radius: 8px;
+        text-decoration: none;
+        color: var(--fg-2);
+        font-size: 13.5px;
+        font-weight: 450;
+        line-height: 1.3;
+        transition: background .12s ease, color .12s ease;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ks-nav-item:hover {
+        background: color-mix(in srgb, var(--bg-surface-2) 65%, transparent);
+        color: var(--fg);
+      }
+      .ks-nav-item.active {
+        background: var(--bg-surface-2);
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .ks-nav-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        color: var(--fg-3);
+      }
+      .ks-nav-item.active .ks-nav-icon,
+      .ks-nav-item:hover .ks-nav-icon { color: var(--fg); }
+      .ks-sidebar-foot {
+        padding-top: 8px;
+        border-top: 1px solid var(--border-subtle);
+      }
+      .ks-ext-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 10px;
+        border-radius: 8px;
+        text-decoration: none;
+        font-size: 13px;
+        color: var(--fg-2);
+        transition: background .12s ease, color .12s ease;
+      }
+      .ks-ext-link:hover {
+        background: var(--bg-surface-2);
+        color: var(--fg);
+      }
+
+      .ks-content {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        padding: 22px 28px 32px;
+        background: var(--bg-surface-0);
+      }
+      .ks-overview-strip {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+        gap: 8px;
+        margin-bottom: 20px;
+      }
+      .ks-meta-chip {
+        background: var(--bg-surface-1);
+        border: 1px solid var(--border-subtle);
+        border-radius: 9px;
+        padding: 9px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+      .ks-meta-k {
+        font-size: 11px;
+        color: var(--fg-3);
+        font-weight: 500;
+      }
+      .ks-meta-v {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--fg);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .ks-tile-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 11.5px;
-        font-weight: 500;
-        color: var(--fg-2);
-        background: var(--bg-surface-2);
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-full);
-        padding: 2px 9px;
-        font-variant-numeric: tabular-nums;
-        flex-shrink: 0;
-      }
-      .ks-mini-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-      .ks-mini-dot.on { background: #22c55e; }
-      .ks-mini-dot.off { background: var(--error); }
-      .ks-nav-chevron {
-        color: var(--fg-3);
-        flex-shrink: 0;
-        display: inline-flex;
-        transition: transform .14s ease, color .14s ease;
-      }
 
-      /* Sub-page panels */
-      .ks-panel {
-        background: var(--bg-surface-0);
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-xl);
-        padding: 20px 22px;
-        margin-bottom: 16px;
+      /* Flattened panels inside modal */
+      .ks-content .ks-panel {
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        padding: 0 0 20px;
+        margin-bottom: 20px;
+        border-bottom: 1px solid var(--border-subtle);
       }
-      .ks-panel.danger {
-        border-color: color-mix(in srgb, var(--error) 28%, var(--border-subtle));
+      .ks-content .ks-panel:last-child {
+        border-bottom: none;
+        margin-bottom: 0;
+        padding-bottom: 0;
+      }
+      .ks-content .ks-panel.danger {
+        background: color-mix(in srgb, var(--error) 4%, var(--bg-surface-1));
+        border: 1px solid color-mix(in srgb, var(--error) 24%, var(--border-subtle));
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin-top: 8px;
       }
       .ks-panel-head {
         display: flex;
@@ -984,9 +933,15 @@ export function renderApiKeySettingsPage(params: {
         justify-content: space-between;
         gap: 12px;
       }
+      .ks-content .panel-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg);
+        margin: 0 0 4px;
+      }
       .ks-section-title { margin-bottom: 6px; }
-      .ks-danger-title { color: var(--error); margin-bottom: 6px; }
-      .ks-sub { font-size: 13px; color: var(--fg-3); margin: 3px 0 0; line-height: 1.45; }
+      .ks-danger-title { color: var(--error) !important; margin-bottom: 6px; }
+      .ks-sub { font-size: 12.5px; color: var(--fg-3); margin: 2px 0 0; line-height: 1.45; }
       .ks-form-stack { gap: 14px; }
       .ks-field-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; }
 
@@ -1012,6 +967,99 @@ export function renderApiKeySettingsPage(params: {
       .ks-secret-edit .btn.icon { flex-shrink: 0; width: 38px; height: 38px; }
       .env-reveal-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 
+      .env-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .env-editor-full { grid-column: 1 / -1; }
+
+      /* Redesigned Configured / Key Variables container */
+      .env-vault-card {
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-surface-1);
+        overflow: hidden;
+      }
+      .env-vault-head {
+        display: grid;
+        grid-template-columns: minmax(140px, 1.1fr) minmax(130px, 1.2fr) auto;
+        gap: 12px;
+        padding: 9px 14px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--fg-3);
+        background: var(--bg-surface-2);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .env-vault-head-actions { text-align: right; min-width: 120px; }
+      .env-vault-list { display: flex; flex-direction: column; }
+      .env-vault-row {
+        display: grid;
+        grid-template-columns: minmax(140px, 1.1fr) minmax(130px, 1.2fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        transition: background .12s ease;
+      }
+      .env-vault-row:last-child { border-bottom: none; }
+      .env-vault-row:hover { background: color-mix(in srgb, var(--bg-surface-2) 45%, transparent); }
+      .env-vault-key-col { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .env-vault-key {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--fg);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-vault-note {
+        font-size: 11.5px;
+        color: var(--fg-3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-vault-val-col { min-width: 0; display: flex; align-items: center; }
+      .env-vault-val {
+        display: inline-block;
+        max-width: 100%;
+        font-size: 12px;
+        color: var(--fg-2);
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
+        border-radius: 6px;
+        padding: 3px 8px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-vault-actions {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 2px;
+        flex-shrink: 0;
+        min-width: 120px;
+      }
+      .env-vault-actions .btn.icon.sm {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: 6px;
+      }
+      .env-vault-actions .danger-icon:hover { color: var(--error); }
+      .env-vault-empty {
+        border: 1px dashed var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-surface-1);
+        padding: 28px 18px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
       /* Dirty-state Save / Cancel bar */
       .ks-actions-bar {
         display: flex;
@@ -1028,7 +1076,7 @@ export function renderApiKeySettingsPage(params: {
       .ks-dirty-indicator { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--fg-2); font-weight: 500; }
       .ks-dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 
-      /* Tools list (clean inner card, natural scroll, no height trap) */
+      /* Tools list */
       .ks-pill-scroll {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
@@ -1046,12 +1094,12 @@ export function renderApiKeySettingsPage(params: {
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 12px 14px;
+        padding: 11px 14px;
         border-bottom: 1px solid var(--border-subtle);
-        background: var(--bg-surface-0);
+        background: var(--bg-surface-1);
         transition: background .12s ease;
       }
-      .key-tool-row:hover { background: color-mix(in srgb, var(--bg-surface-2) 55%, var(--bg-surface-0)); }
+      .key-tool-row:hover { background: var(--bg-surface-2); }
       .key-tool-row[hidden] { display: none !important; }
       .key-tool-row:last-child { border-bottom: 0; }
       .key-tool-row.tool-blocked { opacity: 0.65; }
@@ -1059,105 +1107,67 @@ export function renderApiKeySettingsPage(params: {
       .ks-pagination { padding-top: 14px; }
 
       /* Controls rows */
-      .ks-row {
-        gap: 16px;
-        padding: 13px 6px;
-        margin: 0 -6px;
-        border-radius: var(--radius-md);
-        transition: background .12s ease;
+      .row.ks-row {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 16px !important;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--border-subtle);
         min-height: 52px;
       }
-      .ks-row:hover { background: color-mix(in srgb, var(--bg-surface-2) 55%, transparent); }
-      .ks-panel .rows > .ks-row:first-child { padding-top: 10px; }
-      .ks-panel .rows > .ks-row:last-child { padding-bottom: 10px; }
+      .ks-panel .rows > .ks-row:last-child { border-bottom: none; }
+      .row.ks-row > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+      .row.ks-row > .switch, .row.ks-row > .btn, .row.ks-row > .badge, .row.ks-row > .cluster { flex-shrink: 0 !important; }
 
-      @media (max-width: 640px) {
-        .ks-hero-top { padding: 16px 16px 14px; align-items: flex-start; }
-        .ks-panel { padding: 16px; }
-        .ks-id-chip span { max-width: 150px; }
+      /* Mobile: contained rounded modal card (NOT full-screen) */
+      @media (max-width: 768px) {
+        .ks-stage { padding: 10px 10px 20px; }
+        .ks-dialog {
+          max-width: 100%;
+          height: auto;
+          max-height: calc(100dvh - 82px);
+          min-height: 0;
+          border-radius: 14px;
+        }
+        .ks-body { flex-direction: column; }
+        .ks-sidebar {
+          width: 100%;
+          min-width: 0;
+          border-right: none;
+          border-bottom: 1px solid var(--border-subtle);
+          padding: 10px 12px;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        .ks-nav-scroll {
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+          gap: 4px;
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+          padding-bottom: 2px;
+        }
+        .ks-nav-scroll::-webkit-scrollbar { display: none; }
+        .ks-nav-group { flex-direction: row; gap: 4px; }
+        .ks-nav-item { padding: 6px 10px; font-size: 12.5px; flex-shrink: 0; }
+        .ks-sidebar-foot { display: none; }
+        .ks-content {
+          padding: 16px 16px 24px;
+          max-height: calc(100dvh - 235px);
+        }
+        .env-editor-grid { grid-template-columns: 1fr; }
+        .env-vault-head { display: none; }
+        .env-vault-row { grid-template-columns: 1fr; gap: 8px; }
+        .env-vault-actions { justify-content: flex-start; min-width: 0; }
         .ks-actions-bar { flex-direction: column; align-items: stretch; gap: 10px; }
         .ks-actions-btns { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-        .ks-actions-btns .btn { justify-content: center; }
-        .ks-row { padding: 12px 4px; margin: 0 -4px; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .ks-saved-chip, .ks-nav-tile, .ks-nav-chevron, .ks-nav-icon, .ks-row, .key-tool-row {
-          transition: none !important;
-        }
-      }
-
-      /* Environment variables section */
-      .ks-env-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-      .ks-env-span { grid-column: 1 / -1; }
-      .ks-env-footer {
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
-      }
-      .ks-env-check {
-        display: inline-flex; align-items: center; gap: 8px;
-        font-size: 13px; color: var(--fg-secondary); cursor: pointer; user-select: none;
-      }
-      .ks-env-check input { accent-color: var(--accent); width: 15px; height: 15px; }
-      .ks-env-list {
-        border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
-        overflow: hidden; background: var(--bg-surface-1);
-      }
-      .ks-env-row {
-        display: flex; align-items: center; justify-content: space-between; gap: 12px;
-        padding: 12px 14px; border-bottom: 1px solid var(--border-subtle);
-        transition: background .12s ease;
-      }
-      .ks-env-row:last-child { border-bottom: none; }
-      .ks-env-row:hover { background: var(--bg-surface-2); }
-      .ks-env-row.is-overridden { opacity: 0.62; }
-      .ks-env-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
-      .ks-env-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-      .ks-env-key { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--fg-primary); }
-      .ks-env-pill {
-        font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px;
-        border: 1px solid var(--border-subtle); color: var(--fg-muted); background: var(--bg-surface-2);
-      }
-      .ks-env-pill.custom {
-        color: var(--accent);
-        border-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-        background: color-mix(in srgb, var(--accent) 10%, transparent);
-      }
-      .ks-env-pill.ok { color: #22c55e; border-color: rgba(34,197,94,.3); background: rgba(34,197,94,.08); }
-      .ks-env-pill.warn { color: #f59e0b; border-color: rgba(245,158,11,.3); background: rgba(245,158,11,.08); }
-      .ks-env-val { font-size: 12.5px; color: var(--fg-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .ks-env-note { font-size: 12px; color: var(--fg-muted); }
-      .ks-env-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-      .ks-danger-icon:hover { color: var(--danger, #e5484d); }
-      .ks-env-empty { padding: 24px 16px; text-align: center; }
-      .ks-env-empty-title { font-size: 14px; font-weight: 600; color: var(--fg-primary); margin-bottom: 4px; }
-      .ks-env-empty-desc { font-size: 12.5px; color: var(--fg-muted); line-height: 1.5; }
-      @media (max-width: 640px) {
-        .ks-env-grid { grid-template-columns: 1fr; }
-        .ks-env-footer { flex-direction: column; align-items: stretch; }
-        .ks-env-row { flex-direction: column; align-items: stretch; gap: 8px; }
-        .ks-env-actions { justify-content: flex-end; }
-      }
-
-      .key-metadata-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px}
-      .key-metadata-grid>.stat{display:flex;justify-content:space-between;align-items:center;gap:10px}
-      .key-meta-label{font-size:12px;color:var(--fg-3)}
-      .key-meta-value{font-size:14px;font-weight:500;margin-top:4px;overflow-wrap:anywhere}
-      @media(max-width:640px){
-        .key-metadata-grid{grid-template-columns:1fr 1fr}
-        .key-metadata-grid>.stat{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px}
-        .key-metadata-grid>.stat:first-child{flex-direction:row;align-items:center;justify-content:space-between}
-        .key-metadata-grid>.stat:last-child{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
-      }
-      .ks-back-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--fg-3); text-decoration: none; -webkit-tap-highlight-color: transparent; }
-      .ks-back-link:hover { color: var(--fg); }
-      .ks-nav-tile { -webkit-tap-highlight-color: transparent; }
-      @media (hover: none) { .ks-nav-tile:hover { background: inherit !important; } }
-      .row.ks-row { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between !important; gap: 16px !important; }
-      .row.ks-row > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
-      .row.ks-row > .switch, .row.ks-row > .btn, .row.ks-row > .badge, .row.ks-row > .cluster, .row.ks-row > .env-kebab-wrap { flex-shrink: 0 !important; }
-      @media (max-width: 640px) {
         .row.ks-row.action-row,
-        .row.ks-row:has(.danger-zone-btn, .friendly-zone-btn, .krix-custom-dropdown) {
+        .row.ks-row:has(.danger-zone-btn, .friendly-zone-btn) {
           flex-direction: column !important;
           align-items: stretch !important;
           gap: 12px !important;
@@ -1168,12 +1178,47 @@ export function renderApiKeySettingsPage(params: {
           min-width: 0 !important;
         }
       }
-
+      @media (prefers-reduced-motion: reduce) {
+        .ks-saved-chip, .ks-nav-item, .key-tool-row, .env-vault-row {
+          transition: none !important;
+        }
+      }
     </style>
 
-    <div class="ks-shell">
-      ${keyHeaderHtml}
-      ${bodyBySection[section]}
+    <div class="ks-stage">
+      <div class="ks-dialog" role="region" aria-label="${keyName} settings">
+        <div class="ks-header">
+          <div class="ks-header-left">
+            <div class="ks-header-logo">${keyLogoHtml}</div>
+            <h1 class="ks-header-title">${keyName}</h1>
+            <span id="keyStatusBadge" class="ks-status-pill ${isKeyDisabled ? "is-off" : "is-on"}">
+              <span class="ks-status-dot"></span>
+              <span id="keyStatusText">${isKeyDisabled ? "Disabled" : "Active"}</span>
+            </span>
+          </div>
+          <div class="ks-header-right">
+            <span id="ksSavedChip" class="ks-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>
+            <a href="/api" class="ks-close-btn" title="Back to API keys" aria-label="Back to API keys">${renderSvg("x", 18)}</a>
+          </div>
+        </div>
+        <div class="ks-body">
+          <aside class="ks-sidebar" aria-label="Key settings navigation">
+            <div class="ks-search-wrap">
+              ${renderSvg("search", 14)}
+              <input type="search" id="keySettingsSidebarSearch" class="ks-search-input" placeholder="Search" aria-label="Search key settings" oninput="filterKeySettingsSidebar(this.value)" autocomplete="off" spellcheck="false">
+            </div>
+            <nav class="ks-nav-scroll" id="keySettingsSidebarNav">
+              ${sidebarNavHtml}
+            </nav>
+            <div class="ks-sidebar-foot">
+              <a href="/api" class="ks-ext-link"><span>All API keys</span>${renderSvg("external-link", 14)}</a>
+            </div>
+          </aside>
+          <div class="ks-content">
+            ${bodyBySection[activeSection]}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="renameKeySettingsModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="renameKeySettingsTitle" onclick="if(event.target===this) closeRenameKeySettingsModal()">
@@ -1230,6 +1275,16 @@ export function renderApiKeySettingsPage(params: {
         render: ${JSON.stringify(credentialRequiredMessage("render", undefined, "key")).replace(/</g, "\\u003c")}
       };
       const RAW_KEY_ID = ${jsKeyId};
+      const keyId = RAW_KEY_ID;
+      const isWorkspaceKey = ${params.isWorkspaceKey ? "true" : "false"};
+
+      function filterKeySettingsSidebar(query) {
+        const q = String(query || '').trim().toLowerCase();
+        document.querySelectorAll('#keySettingsSidebarNav .ks-nav-item').forEach((item) => {
+          const hay = item.getAttribute('data-ks-search') || item.textContent.toLowerCase();
+          item.style.display = !q || hay.includes(q) ? '' : 'none';
+        });
+      }
       const EYE_SVG = '${renderSvg("eye", 15)}';
       const EYE_OFF_SVG = '${renderSvg("eye-off", 15)}';
       const COPY_SVG = '${renderSvg("copy", 15)}';
@@ -1766,9 +1821,8 @@ export function renderApiKeySettingsPage(params: {
         valEl.dataset.revealed = shown ? 'false' : 'true';
         const iconWrap = btn.querySelector('.env-reveal-icon');
         if (iconWrap) iconWrap.innerHTML = shown ? EYE_SVG : EYE_OFF_SVG;
-        const lbl = btn.querySelector('.env-reveal-label');
-        if (lbl) lbl.textContent = shown ? 'Show value' : 'Hide value';
-        closeAllKsEnvKebabs();
+        btn.title = shown ? 'Show value' : 'Hide value';
+        btn.setAttribute('aria-label', shown ? 'Show value' : 'Hide value');
       }
       async function copyKsEnvValue(btn) {
         const row = btn.closest('[data-env-name]');
@@ -1907,10 +1961,10 @@ export function renderApiKeySettingsPage(params: {
   };
 
   return renderPageShell({
-    title: sectionTitles[section] || keyName,
+    title: sectionTitles[activeSection] || keyName,
     activeTab: "api",
     content,
     owner: params.owner,
-    footer: true,
+    footer: false,
   });
 }

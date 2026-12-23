@@ -291,42 +291,48 @@ export function renderSettingsPage(params: {
   // ---------------------------------------------------------------------------
 
   const accountHtml = `
-    ${pageHead("Account", "Your profile, display name, and active session.", "statusAccount")}
+    ${pageHead("Account", "Manage your profile details and session access.", "statusAccount")}
 
     <div class="panel settings-panel">
-      <div class="settings-account-hero">
-        ${avatarEl(68, true)}
-        <div class="settings-profile-body">
-          <div class="settings-hero-name-row">
-            <div class="settings-profile-name settings-hero-name">${escapeHtml(displayName)}</div>
-            <span class="badge settings-role-badge">${escapeHtml(roleBadge)}</span>
+      <h2 class="panel-title settings-section-title">Profile</h2>
+      <div class="rows cs-profile-rows" id="accountProfileForm">
+        <div class="row settings-row cs-profile-row">
+          <div>
+            <div class="row-title">Profile photo</div>
+            <div class="row-desc">Synced from your sign-in provider.</div>
           </div>
-          <div class="settings-profile-meta">${escapeHtml(userEmail)}</div>
+          <div class="cs-profile-avatar-cell">
+            <span class="badge settings-role-badge">${escapeHtml(roleBadge)}</span>
+            ${avatarEl(40, true)}
+          </div>
         </div>
-      </div>
-      <div class="settings-divider"></div>
-      <div class="stack settings-form-stack" id="accountProfileForm">
-        <div class="field">
-          <label for="accountDisplayName">Display name</label>
-          <input type="text" id="accountDisplayName" class="input" value="${escapeHtml(displayName)}" data-initial="${escapeHtml(displayName)}" maxlength="64" placeholder="Your name">
+        <div class="row settings-row cs-profile-row">
+          <div>
+            <label class="row-title" for="accountDisplayName">Full name</label>
+            <div class="row-desc">Shown across your workspace and audit logs.</div>
+          </div>
+          <input type="text" id="accountDisplayName" class="input cs-inline-input" value="${escapeHtml(displayName)}" data-initial="${escapeHtml(displayName)}" maxlength="64" placeholder="Your name">
         </div>
-        <div class="field">
-          <label for="accountEmailReadonly">Email</label>
-          <input type="text" id="accountEmailReadonly" class="input mono" value="${escapeHtml(userEmail)}" readonly disabled>
+        <div class="row settings-row cs-profile-row">
+          <div>
+            <label class="row-title" for="accountEmailReadonly">Email address</label>
+            <div class="row-desc">Primary identity tied to this account.</div>
+          </div>
+          <input type="text" id="accountEmailReadonly" class="input mono cs-inline-input cs-readonly-input" value="${escapeHtml(userEmail)}" readonly disabled>
         </div>
       </div>
       ${actionBar("accountProfileActions", "saveAccountProfile()", "cancelAccountProfile()", "Save profile", "saveAccountProfileBtn")}
     </div>
 
     <div class="panel settings-panel danger">
-      <h2 class="panel-title settings-danger-title">Danger zone</h2>
+      <h2 class="panel-title settings-danger-title">Account access</h2>
       <div class="rows">
         <div class="row settings-row action-row">
-          <div><div class="row-title">Sign out</div><div class="row-desc">End this browser session.</div></div>
+          <div><div class="row-title">Sign out</div><div class="row-desc">End this browser session on this device.</div></div>
           <button type="button" class="btn danger danger-zone-btn" onclick="window.openSignOutModal ? window.openSignOutModal() : (window.location.href='/auth/logout')">${renderSvg("log-out", 15)}<span>Sign out</span></button>
         </div>
         <div class="row settings-row action-row">
-          <div><div class="row-title danger">Delete account</div><div class="row-desc">Scheduled for removal after a 30-day grace period.</div></div>
+          <div><div class="row-title danger">Delete account</div><div class="row-desc">Scheduled for permanent removal after a 30-day grace period.</div></div>
           <button type="button" class="btn danger danger-zone-btn" onclick="openDeleteAccountModal()">${renderSvg("trash", 15)}<span>Delete account</span></button>
         </div>
       </div>
@@ -742,62 +748,64 @@ export function renderSettingsPage(params: {
   const dailyPct = Math.min(100, Math.round((dailyUsed / Math.max(1, dailyLimit)) * 100));
   const dailyLimitFormatted = dailyLimit.toLocaleString();
 
+  const quotaBarTone = dailyPct >= 95 ? " is-danger" : dailyPct >= 80 ? " is-warn" : "";
+
   const quotaHtml = `
-    ${pageHead("Resource quota", isOwner ? "Owner workspace limits." : "Standard workspace limits.")}
+    ${pageHead("Resource quota", isOwner ? "Owner tier limits and live daily usage." : "Standard tier limits and live daily usage.")}
 
-    <div class="panel settings-panel">
-      <div class="settings-panel-head" style="margin-bottom:10px;">
+    <div class="panel settings-panel quota-meter-card">
+      <div class="quota-meter-head">
         <div>
-          <h2 class="panel-title">Daily usage</h2>
-          <p class="settings-sub">Requests made today across your workspace keys (resets at 00:00 UTC).</p>
+          <div class="quota-meter-eyebrow">Daily API &amp; MCP requests</div>
+          <div class="quota-meter-figures tabular">
+            <span class="quota-meter-used">${dailyUsed.toLocaleString()}</span>
+            <span class="quota-meter-sep">/</span>
+            <span class="quota-meter-total">${dailyLimitFormatted}</span>
+          </div>
         </div>
-        <span class="badge tabular">${dailyUsed.toLocaleString()} / ${dailyLimitFormatted}</span>
+        <span class="badge settings-role-badge">${escapeHtml(roleBadge)}</span>
       </div>
-      <div class="progress" style="margin-top:6px;"><span style="width:${dailyPct}%;"></span></div>
-      <div class="list-meta tabular" style="margin-top:8px;">${dailyPct}% of daily limit used · ${Math.max(0, dailyLimit - dailyUsed).toLocaleString()} remaining today</div>
+      <div class="quota-meter-track" role="progressbar" aria-valuenow="${dailyPct}" aria-valuemin="0" aria-valuemax="100">
+        <span class="quota-meter-fill${quotaBarTone}" style="width:${dailyPct}%;"></span>
+      </div>
+      <div class="quota-meter-foot tabular">
+        <span>${dailyPct}% used &middot; ${Math.max(0, dailyLimit - dailyUsed).toLocaleString()} remaining</span>
+        <span>Resets at 00:00 UTC</span>
+      </div>
     </div>
 
-    <div class="stats settings-quota-grid">
-      <div class="stat">
-        <div class="stat-label">${renderSvg("activity", 14)}<span>Daily limit</span></div>
-        <div class="stat-value sm mono tabular">${dailyLimitFormatted}</div>
-        <div class="list-meta">Requests per day</div>
+    <div class="quota-grid-2x2">
+      <div class="quota-tile">
+        <div class="quota-tile-head">${renderSvg("database", 14)}<span>Storage</span></div>
+        <div class="quota-tile-val mono tabular">${quotaLimitDisplay}</div>
+        <div class="quota-tile-sub">Cloud files &amp; persistent sandbox</div>
       </div>
-      <div class="stat">
-        <div class="stat-label">${renderSvg("database", 14)}<span>Storage</span></div>
-        <div class="stat-value sm mono tabular">${quotaLimitDisplay}</div>
-        <div class="list-meta">Cloud &amp; sandbox</div>
+      <div class="quota-tile">
+        <div class="quota-tile-head">${renderSvg("settings-workspace", 14)}<span>Output buffer</span></div>
+        <div class="quota-tile-val mono tabular">${bufferLimit}</div>
+        <div class="quota-tile-sub">Max output per command</div>
       </div>
-      <div class="stat">
-        <div class="stat-label">${renderSvg("settings-workspace", 14)}<span>Buffer limit</span></div>
-        <div class="stat-value sm mono tabular">${bufferLimit}</div>
-        <div class="list-meta">Max command output</div>
+      <div class="quota-tile">
+        <div class="quota-tile-head">${renderSvg("settings-quota", 14)}<span>Processes</span></div>
+        <div class="quota-tile-val mono tabular">${pidsLimit}</div>
+        <div class="quota-tile-sub">Max concurrent container PIDs</div>
       </div>
-      <div class="stat">
-        <div class="stat-label">${renderSvg("settings-quota", 14)}<span>Processes</span></div>
-        <div class="stat-value sm mono tabular">${pidsLimit}</div>
-        <div class="list-meta">Max concurrent PIDs</div>
+      <div class="quota-tile">
+        <div class="quota-tile-head">${renderSvg("key", 14)}<span>Active API keys</span></div>
+        <div class="quota-tile-val mono tabular">${(params.keys || []).length}</div>
+        <div class="quota-tile-sub">Configured under this account</div>
       </div>
     </div>
 
     <div class="panel settings-panel">
-      <h2 class="panel-title settings-section-title">Plan details</h2>
+      <h2 class="panel-title settings-section-title">Workspace capabilities</h2>
       <div class="rows">
         <div class="row settings-row">
-          <div><div class="row-title">Account tier</div><div class="row-desc">Determines daily request quota, storage, and process limits.</div></div>
-          <span class="badge">${escapeHtml(roleBadge)}</span>
-        </div>
-        <div class="row settings-row">
-          <div><div class="row-title">Daily request limit</div><div class="row-desc">Maximum API and MCP tool calls per 24 hours.</div></div>
-          <span class="badge tabular">${dailyLimitFormatted} / day</span>
-        </div>
-        <div class="row settings-row">
-          <div><div class="row-title">Sandbox access</div><div class="row-desc">Isolated container for running builds, scripts, and git.</div></div>
+          <div>
+            <div class="row-title">Sandbox execution</div>
+            <div class="row-desc">Isolated Linux container for builds, scripts, and git operations.</div>
+          </div>
           <span class="badge${sandboxAllowed ? " success" : ""}">${sandboxAllowed ? "Enabled" : "Restricted"}</span>
-        </div>
-        <div class="row settings-row">
-          <div><div class="row-title">Active API keys</div><div class="row-desc">Keys currently configured under this account.</div></div>
-          <span class="badge tabular">${(params.keys || []).length}</span>
         </div>
       </div>
     </div>
@@ -808,30 +816,28 @@ export function renderSettingsPage(params: {
   // ---------------------------------------------------------------------------
 
   const appearanceHtml = `
-    ${pageHead("Appearance & alerts", "Theme mode and browser notifications.")}
+    ${pageHead("Appearance", "Theme mode and browser notifications.", "statusAppearance")}
 
-    <div class="panel settings-panel">
-      <h2 class="panel-title">Theme</h2>
-      <p class="settings-sub" style="margin-bottom:14px;">Choose how Krix looks on this device.</p>
-      <div class="settings-theme-grid">
-        <button type="button" class="settings-theme-card" data-theme-mode="system" onclick="window.setThemeMode('system')" aria-label="System theme">
-          <span class="settings-theme-preview preview-system" aria-hidden="true"><span></span><span></span></span>
-          <span class="settings-theme-meta">${renderSvg("monitor", 14)}<span class="settings-theme-label">System</span></span>
-        </button>
-        <button type="button" class="settings-theme-card" data-theme-mode="light" onclick="window.setThemeMode('light')" aria-label="Light theme">
-          <span class="settings-theme-preview preview-light" aria-hidden="true"><span></span><span></span></span>
-          <span class="settings-theme-meta">${renderSvg("sun", 14)}<span class="settings-theme-label">Light</span></span>
-        </button>
-        <button type="button" class="settings-theme-card" data-theme-mode="dark" onclick="window.setThemeMode('dark')" aria-label="Dark theme">
-          <span class="settings-theme-preview preview-dark" aria-hidden="true"><span></span><span></span></span>
-          <span class="settings-theme-meta">${renderSvg("moon", 14)}<span class="settings-theme-label">Dark</span></span>
-        </button>
+    <div class="cs-section">
+      <h2 class="cs-section-heading">General</h2>
+      <div class="rows cs-rows">
+        <div class="row settings-row">
+          <div>
+            <div class="row-title">Theme</div>
+            <div class="row-desc">Match your system or pick light or dark mode.</div>
+          </div>
+          <div class="theme-segmented" role="group" aria-label="Theme mode">
+            <button type="button" class="theme-seg-btn settings-theme-card" data-theme-mode="system" onclick="window.setThemeMode('system')" title="System theme" aria-label="System theme" aria-pressed="false">${renderSvg("monitor", 16)}</button>
+            <button type="button" class="theme-seg-btn settings-theme-card" data-theme-mode="light" onclick="window.setThemeMode('light')" title="Light theme" aria-label="Light theme" aria-pressed="false">${renderSvg("sun", 16)}</button>
+            <button type="button" class="theme-seg-btn settings-theme-card" data-theme-mode="dark" onclick="window.setThemeMode('dark')" title="Dark theme" aria-label="Dark theme" aria-pressed="false">${renderSvg("moon", 16)}</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="panel settings-panel">
-      <h2 class="panel-title settings-section-title">Notifications</h2>
-      <div class="rows">
+    <div class="cs-section">
+      <h2 class="cs-section-heading">Notifications</h2>
+      <div class="rows cs-rows">
         <div class="row settings-row action-row">
           <div>
             <div class="row-title">Browser alerts <span id="browserNotifBadge" class="badge" style="margin-left:6px;">Off</span></div>
@@ -849,31 +855,40 @@ export function renderSettingsPage(params: {
   // ---------------------------------------------------------------------------
 
   const envRowsHtml = globalEnvVars.length > 0
-    ? `<div class="rows env-rows-list">${globalEnvVars.map((v) => {
-        const masked = maskEnvVal(v.value, v.secret !== false);
-        const safeName = escapeHtml(v.name);
-        const safeVal = escapeHtml(v.value);
-        const safeNote = escapeHtml(v.note || "");
-        return `
-        <div class="row settings-row env-item-row" data-env-name="${safeName}">
-          <div class="env-item-main">
-            <div class="row-title mono">${safeName}</div>
-            <div class="row-desc mono env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
-            ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
-          </div>
-          <div class="env-kebab-wrap">
-            <button type="button" class="krix-kebab-trigger" onclick="toggleEnvKebab(this, event)" aria-haspopup="menu" aria-expanded="false" aria-label="Variable actions">${renderSvg("more-vertical", 16)}</button>
-            <div class="env-kebab-menu" role="menu" hidden>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleEnvRowReveal(this)"><span class="env-reveal-icon">${renderSvg("eye", 15)}</span><span class="env-reveal-label">Show value</span></button>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="copyEnvRowValue(this)">${renderSvg("copy", 15)}<span>Copy value</span></button>
-              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}">${renderSvg("edit", 15)}<span>Edit</span></button>
-              <div class="krix-dropdown-divider"></div>
-              <button type="button" class="krix-dropdown-item danger" role="menuitem" data-name="${safeName}" onclick="openDeleteEnvModal(this.dataset.name)">${renderSvg("trash", 15)}<span>Delete</span></button>
+    ? `<div class="env-vault-card">
+        <div class="env-vault-head" aria-hidden="true">
+          <span>Key</span>
+          <span>Value</span>
+          <span class="env-vault-head-actions">Actions</span>
+        </div>
+        <div class="env-vault-list">${globalEnvVars.map((v) => {
+          const masked = maskEnvVal(v.value, v.secret !== false);
+          const safeName = escapeHtml(v.name);
+          const safeVal = escapeHtml(v.value);
+          const safeNote = escapeHtml(v.note || "");
+          return `
+          <div class="env-vault-row" data-env-name="${safeName}">
+            <div class="env-vault-key-col">
+              <span class="env-vault-key mono">${safeName}</span>
+              ${safeNote ? `<span class="env-vault-note">${safeNote}</span>` : ""}
             </div>
-          </div>
-        </div>`;
-      }).join("")}</div>`
-    : `<div class="empty" style="padding:28px 16px;">No global environment variables configured yet.</div>`;
+            <div class="env-vault-val-col">
+              <code class="env-vault-val env-var-val mono" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</code>
+            </div>
+            <div class="env-vault-actions">
+              <button type="button" class="btn ghost icon sm" onclick="toggleEnvRowReveal(this)" title="Show value" aria-label="Show value for ${safeName}"><span class="env-reveal-icon">${renderSvg("eye", 14)}</span></button>
+              <button type="button" class="btn ghost icon sm" onclick="copyEnvRowValue(this)" title="Copy value" aria-label="Copy value for ${safeName}">${renderSvg("copy", 14)}</button>
+              <button type="button" class="btn ghost icon sm" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit ${safeName}">${renderSvg("edit", 14)}</button>
+              <button type="button" class="btn ghost icon sm danger-icon" data-name="${safeName}" onclick="openDeleteEnvModal(this.dataset.name)" title="Delete variable" aria-label="Delete ${safeName}">${renderSvg("trash", 14)}</button>
+            </div>
+          </div>`;
+        }).join("")}</div>
+      </div>`
+    : `<div class="env-vault-empty">
+        <div class="env-empty-icon">${renderSvg("settings-env", 18)}</div>
+        <div class="env-empty-title">No environment variables yet</div>
+        <div class="env-empty-desc">Variables added above are encrypted at rest and injected into every sandbox shell.</div>
+      </div>`;
 
   const envHtml = `
     ${pageHead("Environment variables", "Encrypted variables injected into every sandbox shell.", "statusEnv")}
@@ -937,43 +952,140 @@ export function renderSettingsPage(params: {
   `;
 
   const shortcutsHtml = `
-    ${pageHead("Keyboard shortcuts", "Quick navigation and search keybindings across Krix.")}
+    ${pageHead("Keyboard shortcuts", "Navigate Krix and trigger commands faster from your keyboard.")}
 
     <div class="panel settings-panel">
-      <h2 class="panel-title settings-section-title">Search &amp; commands</h2>
       <div class="rows">
         <div class="row settings-row">
-          <div><div class="row-title">Open command palette</div><div class="row-desc">Jump to any page, tool, or setting.</div></div>
-          <div class="cluster" style="gap:4px;"><kbd class="krix-kbd">Ctrl</kbd><kbd class="krix-kbd">K</kbd></div>
-        </div>
-        <div class="row settings-row">
-          <div><div class="row-title">Quick search</div><div class="row-desc">Focus search from anywhere (when enabled in Interface).</div></div>
-          <kbd class="krix-kbd">/</kbd>
-        </div>
-        <div class="row settings-row">
-          <div><div class="row-title">Close modal or menu</div><div class="row-desc">Dismiss open dialogs, dropdowns, and drawers.</div></div>
-          <kbd class="krix-kbd">Esc</kbd>
+          <div>
+            <div class="row-title">Single-key quick search</div>
+            <div class="row-desc">Allow pressing <kbd class="krix-kbd krix-kbd-inline">/</kbd> outside text fields to jump straight into search.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="prefShortcutsQuickToggle" ${keyboardShortcuts ? "checked" : ""} onchange="updatePrefToggle('keyboardShortcuts', this.checked, 'krix-shortcuts')">
+            <span class="switch-track"></span>
+          </label>
         </div>
       </div>
     </div>
 
-    <div class="panel settings-panel">
-      <h2 class="panel-title settings-section-title">Command palette</h2>
-      <div class="rows">
-        <div class="row settings-row">
-          <div><div class="row-title">Move selection</div><div class="row-desc">Step up or down through matching results.</div></div>
-          <div class="cluster" style="gap:4px;"><kbd class="krix-kbd">↑</kbd><kbd class="krix-kbd">↓</kbd></div>
+    <div class="kbd-group-card">
+      <div class="kbd-group-head">Global navigation</div>
+      <div class="kbd-list">
+        <div class="kbd-row">
+          <div class="kbd-info">
+            <div class="kbd-title">Open command palette</div>
+            <div class="kbd-desc">Search and jump to any page, tool, or setting.</div>
+          </div>
+          <div class="kbd-combo" aria-label="Ctrl plus K">
+            <kbd class="krix-kbd" data-mod-key="true">Ctrl</kbd>
+            <span class="kbd-sep">+</span>
+            <kbd class="krix-kbd">K</kbd>
+          </div>
         </div>
-        <div class="row settings-row">
-          <div><div class="row-title">Open highlighted item</div><div class="row-desc">Navigate to the selected result.</div></div>
-          <kbd class="krix-kbd">Enter</kbd>
+        <div class="kbd-row">
+          <div class="kbd-info">
+            <div class="kbd-title">Toggle navigation menu</div>
+            <div class="kbd-desc">Show or collapse the main workspace drawer.</div>
+          </div>
+          <div class="kbd-combo" aria-label="Ctrl plus B">
+            <kbd class="krix-kbd" data-mod-key="true">Ctrl</kbd>
+            <span class="kbd-sep">+</span>
+            <kbd class="krix-kbd">B</kbd>
+          </div>
+        </div>
+        <div class="kbd-row">
+          <div class="kbd-info">
+            <div class="kbd-title">Quick search</div>
+            <div class="kbd-desc">Open command search immediately with a single keystroke.</div>
+          </div>
+          <div class="kbd-combo" aria-label="Forward slash">
+            <kbd class="krix-kbd">/</kbd>
+          </div>
         </div>
       </div>
     </div>
+
+    <div class="kbd-group-card">
+      <div class="kbd-group-head">Command palette &amp; dialogs</div>
+      <div class="kbd-list">
+        <div class="kbd-row">
+          <div class="kbd-info">
+            <div class="kbd-title">Move selection</div>
+            <div class="kbd-desc">Step up or down through matching results.</div>
+          </div>
+          <div class="kbd-combo" aria-label="Up or Down arrow">
+            <kbd class="krix-kbd">&uarr;</kbd>
+            <kbd class="krix-kbd">&darr;</kbd>
+          </div>
+        </div>
+        <div class="kbd-row">
+          <div class="kbd-info">
+            <div class="kbd-title">Open highlighted item</div>
+            <div class="kbd-desc">Navigate to the currently selected command or page.</div>
+          </div>
+          <div class="kbd-combo" aria-label="Enter">
+            <kbd class="krix-kbd">Enter</kbd>
+          </div>
+        </div>
+        <div class="kbd-row">
+          <div class="kbd-info">
+            <div class="kbd-title">Dismiss overlay</div>
+            <div class="kbd-desc">Close the active modal, dropdown, or command palette.</div>
+          </div>
+          <div class="kbd-combo" aria-label="Escape">
+            <kbd class="krix-kbd">Esc</kbd>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="kbd-footnote">Shortcuts pause automatically while your cursor is inside an input, textarea, or code editor.</p>
   `;
 
+  const activeSection: SettingsSection = section === "hub" ? "account" : section;
+
+  const sidebarNavGroups: Array<Array<{ id: SettingsSection; href: string; icon: string; label: string; keywords: string }>> = [
+    [
+      { id: "account", href: "/settings/account", icon: "user", label: "Account", keywords: "profile name email sign out delete" },
+      { id: "quota", href: "/settings/quota", icon: "settings-quota", label: "Resource quota", keywords: "limits usage storage daily requests billing plan" },
+    ],
+    [
+      { id: "appearance", href: "/settings/appearance", icon: "settings-appearance", label: "Appearance", keywords: "theme dark light system alerts notifications" },
+      { id: "experience", href: "/settings/experience", icon: "settings-interface", label: "Interface", keywords: "layout density compact motion toast shortcuts pagination store view" },
+      { id: "agent", href: "/settings/agent", icon: "mcp", label: "AI & MCP", keywords: "mcp protocol resources prompts discovery truncation response format timing images" },
+      { id: "tools", href: "/settings/tools", icon: "settings-tools", label: "Tool permissions", keywords: "tools enable disable github render sandbox reset" },
+      { id: "workspace", href: "/settings/workspace", icon: "settings-workspace", label: "Workspace", keywords: "sandbox cli timeout shell git author branch upload ttl" },
+      { id: "git", href: "/settings/git", icon: "settings-git", label: "Git & GitHub", keywords: "pr draft commit squash merge branch clone depth dotfiles" },
+      { id: "security", href: "/settings/security", icon: "settings-guardrails", label: "Security", keywords: "guardrails lockdown read only sanitize token isolation pat scope global lock" },
+    ],
+    [
+      { id: "credentials", href: "/settings/credentials", icon: "key", label: "Credentials", keywords: "github pat render api key token host alias" },
+      { id: "env", href: "/settings/env", icon: "settings-env", label: "Environment", keywords: "env vars secrets variables sandbox" },
+      { id: "shortcuts", href: "/settings/shortcuts", icon: "settings-shortcuts", label: "Shortcuts", keywords: "keyboard hotkeys ctrl k search" },
+    ],
+  ];
+
+  const sidebarNavHtml = sidebarNavGroups
+    .map(
+      (group, idx) => `
+      ${idx > 0 ? '<div class="cs-nav-divider" role="separator"></div>' : ""}
+      <div class="cs-nav-group">
+        ${group
+          .map(
+            (item) => `
+          <a href="${item.href}" class="cs-nav-item${activeSection === item.id ? " active" : ""}" data-cs-search="${escapeHtml((item.label + " " + item.keywords).toLowerCase())}" aria-current="${activeSection === item.id ? "page" : "false"}">
+            <span class="cs-nav-icon">${renderSvg(item.icon, 16)}</span>
+            <span class="cs-nav-label">${escapeHtml(item.label)}</span>
+          </a>`,
+          )
+          .join("")}
+      </div>`,
+    )
+    .join("");
+
   const bodyBySection: Record<SettingsSection, string> = {
-    hub: hubHtml,
+    hub: accountHtml,
     account: accountHtml,
     credentials: credentialsHtml,
     env: envHtml,
@@ -1624,8 +1736,680 @@ export function renderSettingsPage(params: {
 
     </style>
 
-    <div class="settings-shell">
-      ${bodyBySection[section]}
+    <style>
+      /* Claude-style centered Settings dialog (not full-screen on desktop or mobile) */
+      body[data-tab="settings"] .page {
+        padding-top: 12px !important;
+        padding-bottom: 24px !important;
+        max-width: 100% !important;
+      }
+      .cs-stage {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        width: 100%;
+        padding: 12px 16px 24px;
+        box-sizing: border-box;
+      }
+      .cs-dialog {
+        width: 100%;
+        max-width: 900px;
+        height: min(690px, calc(100dvh - 104px));
+        min-height: 520px;
+        background: var(--bg-surface-0);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .cs-header {
+        height: 52px;
+        min-height: 52px;
+        padding: 0 14px 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--bg-surface-0);
+      }
+      .cs-header-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--fg);
+        letter-spacing: -0.01em;
+        margin: 0;
+      }
+      .cs-header-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .cs-close-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--fg-3);
+        text-decoration: none;
+        transition: background .12s ease, color .12s ease;
+      }
+      .cs-close-btn:hover {
+        background: var(--bg-surface-2);
+        color: var(--fg);
+      }
+      .cs-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
+      }
+      .cs-sidebar {
+        width: 232px;
+        min-width: 232px;
+        border-right: 1px solid var(--border-subtle);
+        padding: 12px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--bg-surface-0);
+        overflow: hidden;
+      }
+      .cs-search-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .cs-search-wrap svg {
+        position: absolute;
+        left: 10px;
+        color: var(--fg-3);
+        pointer-events: none;
+      }
+      .cs-search-input {
+        width: 100%;
+        height: 34px;
+        padding: 0 10px 0 32px;
+        border-radius: 8px;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface-1);
+        color: var(--fg);
+        font-size: 13px;
+        font-family: inherit;
+        outline: none;
+        transition: border-color .14s ease, background .14s ease;
+      }
+      .cs-search-input::placeholder { color: var(--fg-3); }
+      .cs-search-input:focus {
+        border-color: var(--border-medium);
+        background: var(--bg-surface-2);
+      }
+      .cs-nav-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 2px;
+        scrollbar-width: thin;
+      }
+      .cs-nav-group {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .cs-nav-divider {
+        height: 1px;
+        background: var(--border-subtle);
+        margin: 8px 6px;
+      }
+      .cs-nav-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7.5px 10px;
+        border-radius: 8px;
+        text-decoration: none;
+        color: var(--fg-2);
+        font-size: 13.5px;
+        font-weight: 450;
+        line-height: 1.3;
+        transition: background .12s ease, color .12s ease;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cs-nav-item:hover {
+        background: color-mix(in srgb, var(--bg-surface-2) 65%, transparent);
+        color: var(--fg);
+      }
+      .cs-nav-item.active {
+        background: var(--bg-surface-2);
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .cs-nav-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        color: var(--fg-3);
+      }
+      .cs-nav-item.active .cs-nav-icon,
+      .cs-nav-item:hover .cs-nav-icon { color: var(--fg); }
+      .cs-sidebar-foot {
+        padding-top: 8px;
+        border-top: 1px solid var(--border-subtle);
+      }
+      .cs-ext-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 10px;
+        border-radius: 8px;
+        text-decoration: none;
+        font-size: 13px;
+        color: var(--fg-2);
+        transition: background .12s ease, color .12s ease;
+      }
+      .cs-ext-link:hover {
+        background: var(--bg-surface-2);
+        color: var(--fg);
+      }
+      .cs-content {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        padding: 22px 28px 32px;
+        background: var(--bg-surface-0);
+      }
+      .cs-content .settings-page-head {
+        margin-bottom: 18px;
+      }
+      .cs-content .page-title {
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        margin: 0;
+      }
+      .cs-content .page-sub {
+        font-size: 13px;
+        color: var(--fg-3);
+        margin: 3px 0 0;
+      }
+      /* Flatten nested panels inside Claude dialog into clean hairline sections */
+      .cs-content .settings-panel {
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        padding: 0 0 20px;
+        margin-bottom: 20px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .cs-content .settings-panel:last-child {
+        border-bottom: none;
+        margin-bottom: 0;
+        padding-bottom: 0;
+      }
+      .cs-content .settings-panel.danger {
+        background: color-mix(in srgb, var(--error) 4%, var(--bg-surface-1));
+        border: 1px solid color-mix(in srgb, var(--error) 24%, var(--border-subtle));
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin-top: 8px;
+      }
+      .cs-section {
+        margin-bottom: 24px;
+      }
+      .cs-section:last-child { margin-bottom: 0; }
+      .cs-section-heading,
+      .cs-content .panel-title {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--fg);
+        margin: 0 0 8px;
+      }
+      .cs-content .rows > .settings-row {
+        border-bottom: 1px solid var(--border-subtle);
+        border-radius: 0;
+        margin: 0;
+        padding: 13px 0;
+      }
+      .cs-content .rows > .settings-row:last-child { border-bottom: none; }
+      .cs-content .rows > .settings-row:hover { background: transparent; }
+
+      /* Claude-style 3-icon segmented Theme switcher */
+      .theme-segmented {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--bg-surface-1);
+        border: 1px solid var(--border-subtle);
+        flex-shrink: 0;
+      }
+      .theme-seg-btn {
+        width: 34px;
+        height: 28px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--fg-3);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background .14s ease, color .14s ease, border-color .14s ease;
+      }
+      .theme-seg-btn:hover {
+        color: var(--fg);
+        background: color-mix(in srgb, var(--bg-surface-2) 60%, transparent);
+      }
+      .theme-seg-btn.active,
+      .theme-seg-btn[aria-pressed="true"] {
+        background: var(--bg-surface-3);
+        border-color: var(--border-medium);
+        color: var(--fg);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+      }
+
+      /* Redesigned Configured Variables container */
+      .env-vault-card {
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-surface-1);
+        overflow: hidden;
+      }
+      .env-vault-head {
+        display: grid;
+        grid-template-columns: minmax(140px, 1.1fr) minmax(130px, 1.2fr) auto;
+        gap: 12px;
+        padding: 9px 14px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--fg-3);
+        background: var(--bg-surface-2);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .env-vault-head-actions { text-align: right; min-width: 120px; }
+      .env-vault-list { display: flex; flex-direction: column; }
+      .env-vault-row {
+        display: grid;
+        grid-template-columns: minmax(140px, 1.1fr) minmax(130px, 1.2fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        transition: background .12s ease;
+      }
+      .env-vault-row:last-child { border-bottom: none; }
+      .env-vault-row:hover { background: color-mix(in srgb, var(--bg-surface-2) 45%, transparent); }
+      .env-vault-key-col { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .env-vault-key {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--fg);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-vault-note {
+        font-size: 11.5px;
+        color: var(--fg-3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-vault-val-col { min-width: 0; display: flex; align-items: center; }
+      .env-vault-val {
+        display: inline-block;
+        max-width: 100%;
+        font-size: 12px;
+        color: var(--fg-2);
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
+        border-radius: 6px;
+        padding: 3px 8px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .env-vault-actions {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 2px;
+        flex-shrink: 0;
+        min-width: 120px;
+      }
+      .env-vault-actions .btn.icon.sm {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: 6px;
+      }
+      .env-vault-actions .danger-icon:hover { color: var(--error); }
+      .env-vault-empty {
+        border: 1px dashed var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-surface-1);
+        padding: 28px 18px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
+      /* Redesigned Account Profile rows (Claude-style horizontal controls) */
+      .cs-profile-rows .cs-profile-row {
+        gap: 16px;
+        padding: 14px 0;
+      }
+      .cs-profile-avatar-cell {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+      }
+      .cs-inline-input {
+        width: 240px;
+        max-width: 100%;
+        height: 36px;
+        padding: 0 12px;
+        font-size: 13px;
+        border-radius: 8px;
+        background: var(--bg-surface-2);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+        flex-shrink: 0;
+      }
+      .cs-inline-input:focus {
+        border-color: var(--border-focus);
+        outline: none;
+      }
+      .cs-readonly-input {
+        color: var(--text-secondary);
+        background: var(--bg-surface-1);
+        cursor: default;
+        opacity: 0.9;
+      }
+
+      /* Redesigned Resource Quota meter & 2x2 tiles */
+      .quota-meter-card {
+        padding: 18px 20px !important;
+      }
+      .quota-meter-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .quota-meter-eyebrow {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        margin-bottom: 4px;
+      }
+      .quota-meter-figures {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        line-height: 1.1;
+      }
+      .quota-meter-used {
+        font-size: 24px;
+        font-weight: 600;
+        color: var(--text-primary);
+        letter-spacing: -0.02em;
+      }
+      .quota-meter-sep {
+        font-size: 15px;
+        color: var(--text-muted);
+      }
+      .quota-meter-total {
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--text-secondary);
+      }
+      .quota-meter-track {
+        width: 100%;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--bg-surface-3);
+        overflow: hidden;
+      }
+      .quota-meter-fill {
+        display: block;
+        height: 100%;
+        border-radius: 999px;
+        background: var(--text-primary);
+        transition: width 0.25s ease;
+      }
+      .quota-meter-fill.is-warn { background: #e5a93c; }
+      .quota-meter-fill.is-danger { background: var(--error); }
+      .quota-meter-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+      .quota-grid-2x2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .quota-tile {
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-surface-1);
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .quota-tile-head {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+      }
+      .quota-tile-val {
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--text-primary);
+        letter-spacing: -0.01em;
+      }
+      .quota-tile-sub {
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* Redesigned Keyboard Shortcuts cards & tactile keycaps */
+      .kbd-group-card {
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-surface-1);
+        overflow: hidden;
+        margin-bottom: 14px;
+      }
+      .kbd-group-head {
+        padding: 10px 16px;
+        font-size: 11.5px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-muted);
+        background: var(--bg-surface-2);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .kbd-list {
+        display: flex;
+        flex-direction: column;
+      }
+      .kbd-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 13px 16px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .kbd-row:last-child { border-bottom: none; }
+      .kbd-info { min-width: 0; }
+      .kbd-title {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--text-primary);
+        line-height: 1.3;
+      }
+      .kbd-desc {
+        font-size: 12px;
+        color: var(--text-secondary);
+        margin-top: 2px;
+        line-height: 1.4;
+      }
+      .kbd-combo {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+      .kbd-sep {
+        font-size: 11px;
+        color: var(--text-muted);
+        font-weight: 500;
+      }
+      .krix-kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 26px;
+        height: 25px;
+        padding: 0 7px;
+        border-radius: 6px;
+        border: 1px solid var(--border-default);
+        border-bottom-width: 2px;
+        background: var(--bg-surface-2);
+        color: var(--text-primary);
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      }
+      .krix-kbd-inline {
+        min-width: 20px;
+        height: 20px;
+        padding: 0 5px;
+        font-size: 11px;
+        vertical-align: middle;
+        margin: 0 2px;
+      }
+      .kbd-footnote {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin: 2px 2px 0;
+        line-height: 1.5;
+      }
+
+      /* Mobile: still a contained centered modal card (NOT full-screen) */
+      @media (max-width: 768px) {
+        .cs-stage { padding: 10px 10px 20px; }
+        .cs-dialog {
+          max-width: 100%;
+          height: auto;
+          max-height: calc(100dvh - 82px);
+          min-height: 0;
+          border-radius: 14px;
+        }
+        .cs-body {
+          flex-direction: column;
+        }
+        .cs-sidebar {
+          width: 100%;
+          min-width: 0;
+          border-right: none;
+          border-bottom: 1px solid var(--border-subtle);
+          padding: 10px 12px;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        .cs-nav-scroll {
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+          gap: 4px;
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+          padding-bottom: 2px;
+        }
+        .cs-nav-scroll::-webkit-scrollbar { display: none; }
+        .cs-nav-group { flex-direction: row; gap: 4px; }
+        .cs-nav-divider { width: 1px; height: 18px; margin: 0 4px; flex-shrink: 0; }
+        .cs-nav-item { padding: 6px 10px; font-size: 12.5px; flex-shrink: 0; }
+        .cs-sidebar-foot { display: none; }
+        .cs-content {
+          padding: 16px 16px 24px;
+          max-height: calc(100dvh - 235px);
+        }
+        .env-vault-head { display: none; }
+        .env-vault-row {
+          grid-template-columns: 1fr;
+          gap: 8px;
+        }
+        .env-vault-actions { justify-content: flex-start; min-width: 0; }
+        .cs-profile-rows .cs-profile-row { flex-direction: column; align-items: stretch; gap: 8px; }
+        .cs-inline-input { width: 100%; }
+        .quota-grid-2x2 { grid-template-columns: 1fr; }
+        .quota-meter-foot { flex-direction: column; align-items: flex-start; gap: 3px; }
+        .kbd-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+      }
+    </style>
+
+    <div class="cs-stage">
+      <div class="cs-dialog" role="region" aria-label="Settings">
+        <div class="cs-header">
+          <h1 class="cs-header-title">Settings</h1>
+          <div class="cs-header-right">
+            <span id="csGlobalSavedChip" class="settings-saved-chip" aria-live="polite">${renderSvg("check", 13)}<span>Saved</span></span>
+            <a href="/" class="cs-close-btn" title="Close settings" aria-label="Close settings">${renderSvg("x", 18)}</a>
+          </div>
+        </div>
+        <div class="cs-body">
+          <aside class="cs-sidebar" aria-label="Settings navigation">
+            <div class="cs-search-wrap">
+              ${renderSvg("search", 14)}
+              <input type="search" id="settingsSidebarSearch" class="cs-search-input" placeholder="Search" aria-label="Search settings" oninput="filterSettingsSidebar(this.value)" autocomplete="off" spellcheck="false">
+            </div>
+            <nav class="cs-nav-scroll" id="settingsSidebarNav">
+              ${sidebarNavHtml}
+            </nav>
+            <div class="cs-sidebar-foot">
+              <a href="/api" class="cs-ext-link"><span>API keys</span>${renderSvg("external-link", 14)}</a>
+            </div>
+          </aside>
+          <div class="cs-content settings-shell">
+            ${bodyBySection[activeSection]}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="resetToolsModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="resetToolsTitle" onclick="if(event.target===this) closeResetToolsModal()">
@@ -1672,24 +2456,7 @@ export function renderSettingsPage(params: {
         if (saved >= 5 && saved <= 100) return saved;
         return preset.def;
       }
-      function syncDevicePageSizeDropdown() {
-        const dd = document.getElementById('prefUiPageSize');
-        if (!dd) return;
-        const preset = getDevicePageSizePresets();
-        const menu = dd.querySelector('.krix-dropdown-menu');
-        const labelEl = dd.querySelector('.krix-dropdown-value');
-        const hiddenInput = dd.querySelector('input[type="hidden"]');
-        const currentVal = Number((hiddenInput && hiddenInput.value) || localStorage.getItem('krix-page-size') || preset.def);
-        const nearest = preset.options.reduce((a, b) => Math.abs(b - currentVal) < Math.abs(a - currentVal) ? b : a, preset.def);
-        if (menu) {
-          menu.innerHTML = preset.options.map((n) => {
-            const sel = n === nearest;
-            return '<button type="button" class="krix-dropdown-option' + (sel ? ' selected' : '') + '" data-value="' + n + '" role="option" aria-selected="' + (sel ? 'true' : 'false') + '" onclick="selectCustomDropdownOption(this.dataset.dd, this.dataset.value, this.dataset.label)" data-dd="prefUiPageSize" data-label="' + n + ' items"><span>' + n + ' items</span></button>';
-          }).join('');
-        }
-        if (labelEl) labelEl.textContent = nearest + ' items';
-        if (hiddenInput) hiddenInput.value = String(nearest);
-      }
+      function syncDevicePageSizeDropdown() { /* handled cleanly by renderCustomDropdown */ }
       function togglePlainFieldEdit(inputId) {
         const input = document.getElementById(inputId);
         if (!input) return;
@@ -1795,13 +2562,22 @@ export function renderSettingsPage(params: {
         btn.textContent = busy ? busyText : idleText;
       }
 
-      // Theme card active state sync
+      function filterSettingsSidebar(q) {
+        const query = String(q || '').trim().toLowerCase();
+        const items = document.querySelectorAll('#settingsSidebarNav .cs-nav-item');
+        items.forEach(item => {
+          const hay = (item.getAttribute('data-cs-search') || item.textContent || '').toLowerCase();
+          item.style.display = !query || hay.includes(query) ? '' : 'none';
+        });
+      }
+
+      // Theme segmented toggle active state sync
       function syncThemeCards() {
         const cards = document.querySelectorAll('.settings-theme-card[data-theme-mode]');
         if (!cards.length) return;
         let active = 'system';
         try {
-          active = localStorage.getItem('krix-theme-mode') || localStorage.getItem('theme') || 'system';
+          active = localStorage.getItem('qw-theme') || localStorage.getItem('krix-theme-mode') || 'system';
         } catch (e) {}
         cards.forEach(card => {
           const isMatch = card.getAttribute('data-theme-mode') === active;
@@ -2392,6 +3168,9 @@ export function renderSettingsPage(params: {
       registerDirtyForm('githubHost', 'githubHostActions', ['secGithubAlias', 'secGithubHost']);
       registerDirtyForm('workspaceGit', 'workspaceGitActions', ['wsGitAuthorName', 'wsGitAuthorEmail', 'wsDefaultGitBranch']);
       syncThemeCards();
+      if (/(Mac|iPhone|iPod|iPad)/i.test(navigator.platform || navigator.userAgent || '')) {
+        document.querySelectorAll('[data-mod-key="true"]').forEach(function (el) { el.textContent = '⌘'; });
+      }
       syncDevicePageSizeDropdown();
       window.addEventListener('resize', () => { syncDevicePageSizeDropdown(); if (document.getElementById('settingsToolsGrid')) applyToolFilters(); });
       if (document.getElementById('settingsToolsGrid')) {
@@ -2420,7 +3199,7 @@ export function renderSettingsPage(params: {
     title: titles[section] || "Settings",
     activeTab: "settings",
     owner: params.owner,
-    footer: true,
+    footer: false,
     content,
   });
 }

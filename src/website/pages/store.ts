@@ -45,6 +45,33 @@ function truncateStoreFilename(name: string, maxChars: number): string {
   return `${raw.slice(0, maxChars)}...`;
 }
 
+function formatStoreDateDisplay(raw: any): { short: string; full: string; iso: string } {
+  const str = String(raw || "").trim();
+  if (!str) return { short: "Recent", full: "Recently uploaded", iso: "" };
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) {
+    return { short: str.slice(0, 10) || "Recent", full: str, iso: "" };
+  }
+  const short = parsed.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const full = parsed.toLocaleString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZoneName: "short",
+    timeZone: "UTC",
+  });
+  return { short, full, iso: parsed.toISOString() };
+}
+
 export function renderStorePage(params: {
   base: string;
   isOwner?: boolean;
@@ -93,16 +120,116 @@ export function renderStorePage(params: {
     </div>
 
     <div class="panel flush" style="overflow:visible;">
+      <style>
+        .store-table-toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          flex-wrap: wrap;
+        }
+        .store-toolbar-controls {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: nowrap;
+          flex: 0 1 auto;
+          min-width: 0;
+        }
+        .panel.flush > .panel-head .store-toolbar-controls .search.krix-pill-search {
+          flex: 1 1 220px;
+          width: auto;
+          min-width: 0;
+          max-width: 280px;
+          height: 38px;
+        }
+        .store-toolbar-controls .store-view-toggle {
+          flex-shrink: 0;
+          height: 38px;
+          align-items: center;
+          border: 1px solid var(--border-subtle);
+        }
+        .store-toolbar-controls .store-view-toggle .nav-pill {
+          height: 30px;
+          width: 32px;
+          padding: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        @media (max-width: 640px) {
+          .store-toolbar-controls {
+            width: 100%;
+          }
+          .panel.flush > .panel-head .store-toolbar-controls .search.krix-pill-search {
+            max-width: none;
+            flex: 1 1 auto;
+          }
+        }
+        .store-date-pill {
+          display: inline-flex;
+          align-items: center;
+          font-size: 12.5px;
+          color: var(--text-secondary);
+          border-bottom: 1px dotted transparent;
+          cursor: default;
+          white-space: nowrap;
+          transition: color 0.14s ease, border-color 0.14s ease;
+        }
+        .store-date-pill:hover,
+        .store-date-pill:focus-visible {
+          color: var(--text-primary);
+          border-bottom-color: var(--border-default);
+          outline: none;
+        }
+        .store-date-tooltip {
+          position: fixed;
+          z-index: 9999;
+          pointer-events: none;
+          background: #09090b;
+          color: #f4f4f5;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          border-radius: 8px;
+          padding: 7px 11px;
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+          font-size: 12px;
+          line-height: 1.4;
+          white-space: nowrap;
+          opacity: 0;
+          transform: translate(-50%, calc(-100% - 6px));
+          transition: opacity 0.13s ease, transform 0.13s ease;
+        }
+        .store-date-tooltip.visible {
+          opacity: 1;
+          transform: translate(-50%, calc(-100% - 10px));
+        }
+        .store-date-tooltip.below {
+          transform: translate(-50%, 6px);
+        }
+        .store-date-tooltip.below.visible {
+          transform: translate(-50%, 10px);
+        }
+        .store-date-tooltip-main {
+          font-weight: 500;
+          color: #ffffff;
+          font-variant-numeric: tabular-nums;
+        }
+        .store-date-tooltip-sub {
+          font-size: 11px;
+          color: #a1a1aa;
+          margin-top: 1px;
+        }
+      </style>
       <div class="panel-head store-table-toolbar">
         <div class="cluster"><h2 class="panel-title">All files</h2><span class="badge" id="fileCountBadge">${files.length} items</span></div>
-        <div class="cluster">
-          <div class="store-view-toggle">
-            <button type="button" id="viewListBtn" class="nav-pill active" onclick="setStoreView('list')" title="List view" aria-label="List view">${renderSvg("rows", 15)}</button>
-            <button type="button" id="viewGridBtn" class="nav-pill" onclick="setStoreView('grid')" title="Grid view" aria-label="Grid view">${renderSvg("grid", 15)}</button>
-          </div>
+        <div class="store-toolbar-controls">
           <div class="search krix-pill-search">
             ${renderSvg("search", 15)}
             <input type="text" id="storeSearchInput" placeholder="Search files" aria-label="Search files" oninput="filterStoreFiles()">
+          </div>
+          <div class="store-view-toggle" role="group" aria-label="Files view mode">
+            <button type="button" id="viewListBtn" class="nav-pill active" onclick="setStoreView('list', true)" title="Table view" aria-label="List view">${renderSvg("rows", 15)}</button>
+            <button type="button" id="viewGridBtn" class="nav-pill" onclick="setStoreView('grid', true)" title="Grid view" aria-label="Grid view">${renderSvg("grid", 15)}</button>
           </div>
         </div>
       </div>
@@ -203,7 +330,7 @@ export function renderStorePage(params: {
                     <td class="text-muted mono hide-sm" style="font-size:13px;">${fSize}</td>
                     <td class="hide-sm">${isPermanent ? `<span class="badge success permanent-badge">Permanent</span>` : `<span class="badge">Temporary</span>`}</td>
                     <td class="hide-sm">${isPublic ? `<span class="badge success store-visibility-badge">Public</span>` : `<span class="badge store-visibility-badge">Private</span>`}</td>
-                    <td class="text-muted hide-sm" style="font-size:13px;">${escapeHtml(String(file.createdAt || "Recent").slice(0, 16))}</td>
+                    <td class="text-muted hide-sm">${(() => { const dt = formatStoreDateDisplay(file.createdAt); return `<span class="store-date-pill" tabindex="0" data-iso="${escapeHtml(dt.iso)}" data-full="${escapeHtml(dt.full)}">${escapeHtml(dt.short)}</span>`; })()}</td>
                     <td style="text-align:right;">${renderKebabMenu(kebabItems, menuId)}</td>
                   </tr>
                 `;
@@ -295,7 +422,11 @@ export function renderStorePage(params: {
                   ${renderKebabMenu(kebabItems, gridMenuId)}
                 </div>
                 <div class="cluster" style="justify-content:space-between; margin-top:auto; padding-top:10px; border-top:1px solid var(--border-subtle); font-size:12px;">
-                  <span class="text-muted">${fSize}</span>
+                  <span class="cluster" style="gap:6px;">
+                    <span class="text-muted mono">${fSize}</span>
+                    <span class="text-muted">&middot;</span>
+                    ${(() => { const dt = formatStoreDateDisplay(file.createdAt); return `<span class="store-date-pill" tabindex="0" data-iso="${escapeHtml(dt.iso)}" data-full="${escapeHtml(dt.full)}">${escapeHtml(dt.short)}</span>`; })()}
+                  </span>
                   <span class="cluster" style="gap:4px;">${fileBadges(isPermanent, isPublic)}</span>
                 </div>
               </div>
@@ -350,17 +481,22 @@ export function renderStorePage(params: {
       let currentStoreView = 'list';
       let currentStorePage = 1;
       function getStorePageSize() {
+        try {
+          const saved = Number(localStorage.getItem('krix-page-size') || 0);
+          if (saved >= 5 && saved <= 100) return saved;
+        } catch (e) {}
         return window.innerWidth <= 768 ? 10 : 24;
       }
 
-      function setStoreView(mode) {
-        currentStoreView = mode;
+      function setStoreView(mode, persistChoice) {
+        const normalized = mode === 'grid' ? 'grid' : 'list';
+        currentStoreView = normalized;
         const table = document.getElementById('storeTable');
         const grid = document.getElementById('storeGrid');
         const listBtn = document.getElementById('viewListBtn');
         const gridBtn = document.getElementById('viewGridBtn');
 
-        if (mode === 'grid') {
+        if (normalized === 'grid') {
           if (table) table.parentElement.style.display = 'none';
           if (grid) grid.style.display = 'grid';
           listBtn?.classList.remove('active');
@@ -370,6 +506,9 @@ export function renderStorePage(params: {
           if (grid) grid.style.display = 'none';
           listBtn?.classList.add('active');
           gridBtn?.classList.remove('active');
+        }
+        if (persistChoice) {
+          try { localStorage.setItem('krix-store-view', normalized === 'grid' ? 'grid' : 'table'); } catch (e) {}
         }
         applyStorePagination();
       }
@@ -437,10 +576,103 @@ export function renderStorePage(params: {
         });
       }
 
-      document.addEventListener('DOMContentLoaded', () => {
-        applyStorePagination();
+      function formatRelativeAgo(date) {
+        const diffSec = Math.round((Date.now() - date.getTime()) / 1000);
+        if (!isFinite(diffSec)) return '';
+        const abs = Math.abs(diffSec);
+        const suffix = diffSec >= 0 ? 'ago' : 'from now';
+        if (abs < 60) return abs <= 5 ? 'Just now' : abs + 's ' + suffix;
+        if (abs < 3600) return Math.floor(abs / 60) + 'm ' + suffix;
+        if (abs < 86400) return Math.floor(abs / 3600) + 'h ' + suffix;
+        if (abs < 2592000) return Math.floor(abs / 86400) + 'd ' + suffix;
+        if (abs < 31536000) return Math.floor(abs / 2592000) + 'mo ' + suffix;
+        return Math.floor(abs / 31536000) + 'y ' + suffix;
+      }
+
+      function initStoreDatesAndTooltip() {
+        document.querySelectorAll('.store-date-pill[data-iso]').forEach(el => {
+          const iso = el.getAttribute('data-iso');
+          if (!iso) return;
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return;
+          el.textContent = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        });
+
+        let tip = document.getElementById('storeDateTooltip');
+        if (!tip) {
+          tip = document.createElement('div');
+          tip.id = 'storeDateTooltip';
+          tip.className = 'store-date-tooltip';
+          tip.setAttribute('role', 'tooltip');
+          document.body.appendChild(tip);
+        }
+
+        function showDateTip(target) {
+          const iso = target.getAttribute('data-iso') || '';
+          const fallback = target.getAttribute('data-full') || target.textContent || '';
+          let mainText = fallback;
+          let subText = '';
+          if (iso) {
+            const d = new Date(iso);
+            if (!Number.isNaN(d.getTime())) {
+              const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+              const timePart = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
+              mainText = datePart + ' · ' + timePart;
+              subText = formatRelativeAgo(d);
+            }
+          }
+          tip.innerHTML = '<div class="store-date-tooltip-main"></div>' + (subText ? '<div class="store-date-tooltip-sub"></div>' : '');
+          tip.querySelector('.store-date-tooltip-main').textContent = mainText;
+          if (subText) tip.querySelector('.store-date-tooltip-sub').textContent = subText;
+
+          const rect = target.getBoundingClientRect();
+          const showBelow = rect.top < 64;
+          tip.classList.toggle('below', showBelow);
+          const cx = Math.max(120, Math.min(window.innerWidth - 120, rect.left + rect.width / 2));
+          tip.style.left = cx + 'px';
+          tip.style.top = (showBelow ? rect.bottom : rect.top) + 'px';
+          tip.classList.add('visible');
+        }
+
+        function hideDateTip() {
+          tip.classList.remove('visible');
+        }
+
+        document.addEventListener('mouseover', (e) => {
+          const t = e.target && e.target.closest ? e.target.closest('.store-date-pill') : null;
+          if (t) showDateTip(t);
+        });
+        document.addEventListener('mouseout', (e) => {
+          const t = e.target && e.target.closest ? e.target.closest('.store-date-pill') : null;
+          if (t) hideDateTip();
+        });
+        document.addEventListener('focusin', (e) => {
+          const t = e.target && e.target.closest ? e.target.closest('.store-date-pill') : null;
+          if (t) showDateTip(t);
+        });
+        document.addEventListener('focusout', (e) => {
+          const t = e.target && e.target.closest ? e.target.closest('.store-date-pill') : null;
+          if (t) hideDateTip();
+        });
+        window.addEventListener('scroll', hideDateTip, { passive: true, capture: true });
+      }
+
+      function initStorePage() {
+        try {
+          const prefView = localStorage.getItem('krix-store-view');
+          setStoreView(prefView === 'grid' ? 'grid' : 'list', false);
+        } catch (e) {
+          applyStorePagination();
+        }
         applyStoreFilenameLimits();
-      });
+        initStoreDatesAndTooltip();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initStorePage);
+      } else {
+        initStorePage();
+      }
 
       window.addEventListener('resize', () => {
         applyStoreFilenameLimits();

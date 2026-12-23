@@ -85,6 +85,7 @@ export interface SandboxWorkspaceConfig {
   gitAuthorEmail?: string;
   defaultGitBranch?: string;
   autoExcludeUploadFromGit?: boolean;
+  getPreferences?: () => { gitCloneDepth?: number; showDotfiles?: boolean; commitStyle?: string };
 }
 
 const sessionWorkspaceConfigs = new Map<string, SandboxWorkspaceConfig>();
@@ -1661,7 +1662,7 @@ export function registerSandboxTools(
         owner: z.string().optional(),
         repo: z.string().optional(),
         branch: z.string().optional(),
-        depth: z.number().int().min(1).max(1000).optional().default(1),
+        depth: z.number().int().min(0).max(1000).optional(),
       },
       annotations: getToolAnnotations("git_clone"),
     },
@@ -1736,20 +1737,27 @@ export function registerSandboxTools(
 
         await sbxRemoveTree(root, dest);
         await sbxMkdirp(root, path.dirname(dest));
+        const prefDepth = proxyOptions?.workspaceConfig?.getPreferences?.()?.gitCloneDepth;
+        const effectiveDepth =
+          typeof args.depth === "number"
+            ? args.depth
+            : typeof prefDepth === "number"
+              ? prefDepth
+              : 1;
+        const cloneArgs = [
+          "clone",
+          ...(effectiveDepth > 0 ? ["--depth", String(effectiveDepth)] : []),
+          "--branch",
+          branch,
+          "--single-branch",
+          "--",
+          url,
+          dest,
+        ];
         const r = await git(
           root,
           root,
-          [
-            "clone",
-            "--depth",
-            String(args.depth || 1),
-            "--branch",
-            branch,
-            "--single-branch",
-            "--",
-            url,
-            dest,
-          ],
+          cloneArgs,
           githubToken,
           90000,
         );

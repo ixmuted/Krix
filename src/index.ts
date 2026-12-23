@@ -70,6 +70,8 @@ import {
   updateSecurityPolicy,
   updateWorkspaceConfig,
   updateUserPreferences,
+  getEffectiveUserPreferences,
+  applyMcpOutputPreferences,
 } from "./userSettings.js";
 import { registerRenderTools } from "./renderTools.js";
 import { registerSandboxTools, destroySandbox, cleanupStaleWorkDirs } from "./sandboxTools.js";
@@ -799,9 +801,20 @@ function createMasterServer(
   const registry: Record<string, any> = {};
   const categoryOf: Record<string, ToolCategory> = {};
 
+  const liveKeyId = keySettings?.keyId || "primary-key";
+  const liveEmail = String(keySettings?.email || "").trim().toLowerCase();
+  const liveWsKeyId =
+    liveEmail && liveEmail !== "anonymous"
+      ? getWorkspaceKeyIdForEmail(liveEmail)
+      : liveKeyId === "primary-key"
+        ? "primary-key"
+        : "";
+  const getLivePreferences = () => getEffectiveUserPreferences(liveKeyId, liveWsKeyId);
+
   registerGitHubTools(server, octokit, sessionId, registry, {
     lockdown: reqPolicy.lockdown,
     sanitizeUntrusted: reqPolicy.sanitizeUntrusted,
+    getPreferences: getLivePreferences,
   });
   tagCategory(registry, categoryOf, "github_admin");
 
@@ -832,6 +845,7 @@ function createMasterServer(
       gitAuthorEmail: keySettings?.gitAuthorEmail,
       defaultGitBranch: keySettings?.defaultGitBranch,
       autoExcludeUploadFromGit: keySettings?.autoExcludeUploadFromGit,
+      getPreferences: getLivePreferences,
     },
   });
   tagCategory(registry, categoryOf, "sandbox");
@@ -985,6 +999,19 @@ function createMasterServer(
           icons: toolIcons,
         })),
       };
+    });
+  }
+
+  const originalCallTool = rawServer._requestHandlers?.get("tools/call");
+  if (originalCallTool) {
+    server.server.setRequestHandler("tools/call", async (request, ctx) => {
+      const startedAt = Date.now();
+      const result = await originalCallTool(request, ctx);
+      return applyMcpOutputPreferences(
+        result,
+        getLivePreferences(),
+        Date.now() - startedAt,
+      );
     });
   }
 
@@ -3716,7 +3743,15 @@ app.get(["/settings", "/settings/:section"], async (req, res) => {
     selectedKeyId = keys[0]?.id || (isOwner ? "primary-key" : "default-key");
   }
 
-  const keySettings = getKeySettings(selectedKeyId);
+  const rawKeySettings = getKeySettings(selectedKeyId);
+  const workspaceSettings = getKeySettings(getWorkspaceKeyIdForEmail(owner.email));
+  const keySettings = {
+    ...rawKeySettings,
+    preferences: {
+      ...(rawKeySettings.preferences || {}),
+      ...(workspaceSettings.preferences || {}),
+    },
+  };
   if (!keySettings.sandboxId) {
     keySettings.sandboxId = generateSandboxId(
       selectedKeyId,
@@ -3940,11 +3975,17 @@ app.post("/settings/api/preferences", express.json(), async (req, res) => {
     return;
   }
   const { keyId, ...patch } = req.body || {};
+  const workspaceKeyId = getWorkspaceKeyIdForEmail(owner.email);
   const targetKeyId =
     typeof keyId === "string" && keyId.trim()
       ? keyId.trim()
-      : getWorkspaceKeyIdForEmail(owner.email);
-  const updated = updateUserPreferences(targetKeyId, patch, owner.email);
+      : workspaceKeyId;
+  // Always persist global UI/workspace preferences to the canonical workspace key
+  // that renderPageShell hydrates from, and mirror onto targetKeyId if different.
+  const updated = updateUserPreferences(workspaceKeyId, patch, owner.email);
+  if (targetKeyId !== workspaceKeyId) {
+    updateUserPreferences(targetKeyId, patch, owner.email);
+  }
   res.json({ ok: true, preferences: updated.preferences || {} });
 });
 

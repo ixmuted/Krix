@@ -399,10 +399,31 @@ export function renderStatsPage(params: {
         if (item && item.date) dayMap[item.date] = item;
       });
       var loadedMonths = new Set();
-      Object.keys(dayMap).forEach(function(d) { loadedMonths.add(d.slice(0, 7)); });
+      // Only treat a month as fully loaded if every day of that month (up to today) is already in dayMap.
+      // Never mark a partial prior month from the initial 30-day rolling window as loaded, or Prev stops at 1 month.
+      (function seedCompleteMonths() {
+        var today = new Date().toISOString().slice(0, 10);
+        var byMonth = {};
+        Object.keys(dayMap).forEach(function(d) {
+          var m = d.slice(0, 7);
+          byMonth[m] = (byMonth[m] || 0) + 1;
+        });
+        Object.keys(byMonth).forEach(function(m) {
+          var parts = m.split('-').map(Number);
+          var daysInMonth = new Date(Date.UTC(parts[0], parts[1], 0)).getUTCDate();
+          var expected = m === today.slice(0, 7) ? Number(today.slice(8, 10)) : daysInMonth;
+          if (byMonth[m] >= expected) loadedMonths.add(m);
+        });
+      })();
       var currentChunkOffset = 0;
       var CHUNK_SIZE = 10;
       var isLoadingHistory = false;
+
+      function getMinAllowedDate() {
+        var twoYearsAgo = dateMinusDays(new Date().toISOString().slice(0, 10), 730);
+        if (earliestRecordedDate && earliestRecordedDate < twoYearsAgo) return earliestRecordedDate;
+        return twoYearsAgo;
+      }
 
       function getSortedTimeline(yearFilter) {
         var dates = Object.keys(dayMap).sort();
@@ -423,11 +444,12 @@ export function renderStatsPage(params: {
         var year = parts[0], month = parts[1];
         var daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
         var today = new Date().toISOString().slice(0, 10);
+        var minDate = getMinAllowedDate();
         for (var d = 1; d <= daysInMonth; d++) {
           var key = monthKey + '-' + String(d).padStart(2, '0');
           if (key > today) continue;
-          if (earliestRecordedDate && key < earliestRecordedDate) continue;
-          var rec = (chunkObj && chunkObj[key]) || { requests: 0, tools: 0, errors: 0 };
+          if (key < minDate) continue;
+          var rec = (chunkObj && chunkObj[key]) || dayMap[key] || { requests: 0, tools: 0, errors: 0 };
           var reqs = Number(rec.requests || 0);
           var errs = Number(rec.errors || 0);
           dayMap[key] = {
@@ -440,20 +462,75 @@ export function renderStatsPage(params: {
         }
       }
 
+      async function fetchMonthsList(monthsToFetch) {
+        if (!monthsToFetch.length) return;
+        isLoadingHistory = true;
+        var btnPrev = document.getElementById('btnPrevDailyChunk');
+        if (btnPrev) btnPrev.style.opacity = '0.5';
+        try {
+          for (var i = 0; i < monthsToFetch.length; i++) {
+            var m = monthsToFetch[i];
+            if (loadedMonths.has(m)) continue;
+            var url = '/stats/api/timeline?month=' + encodeURIComponent(m) + (selectedKeyQuery ? '&key=' + encodeURIComponent(selectedKeyQuery) : '');
+            var res = await fetch(url, { credentials: 'same-origin' });
+            var data = await res.json().catch(function() { return {}; });
+            if (res.ok && data && data.ok) {
+              loadedMonths.add(m);
+              fillMonthDays(m, data.chunk || {});
+            }
+          }
+        } finally {
+          isLoadingHistory = false;
+        }
+      }
+
       async function ensureHistoryForOffset(targetOffset) {
         var yearSelect = document.getElementById('yearFilter');
         var selectedYear = yearSelect ? yearSelect.value : 'all';
-        if (selectedYear && selectedYear !== 'all') return;
+        var today = new Date().toISOString().slice(0, 10);
+        var curYear = today.slice(0, 4);
+        var curMonthNum = Number(today.slice(5, 7));
+
+        if (selectedYear && selectedYear !== 'all') {
+          var maxM = selectedYear === curYear ? curMonthNum : 12;
+          var listY = getSortedTimeline(selectedYear);
+          var neededY = listY.length + (targetOffset - 1) * CHUNK_SIZE;
+          var monthsY = [];
+          if (!listY.length) {
+            // Initial load for a selected year: fetch its latest 2 months first
+            for (var mIdx = maxM; mIdx >= Math.max(1, maxM - 1); mIdx--) {
+              var mk = selectedYear + '-' + String(mIdx).padStart(2, '0');
+              if (!loadedMonths.has(mk)) monthsY.push(mk);
+            }
+          } else if (neededY <= 0) {
+            var earliestY = listY[0].date;
+            var targetY = dateMinusDays(earliestY, Math.max(CHUNK_SIZE * 2, Math.abs(neededY) + 10));
+            var minY = selectedYear + '-01-01';
+            if (targetY < minY) targetY = minY;
+            var cM = targetY.slice(0, 7);
+            var eM = earliestY.slice(0, 7);
+            var guardY = 0;
+            while (cM <= eM && guardY < 13) {
+              guardY++;
+              if (!loadedMonths.has(cM)) monthsY.push(cM);
+              var yp = cM.split('-').map(Number);
+              cM = yp[1] === 12 ? (yp[0] + 1) + '-01' : yp[0] + '-' + String(yp[1] + 1).padStart(2, '0');
+            }
+          }
+          await fetchMonthsList(monthsY);
+          return;
+        }
+
         var list = getSortedTimeline('all');
         if (!list.length) return;
         var neededStartIdx = list.length + (targetOffset - 1) * CHUNK_SIZE;
         if (neededStartIdx > 0) return;
 
         var earliestLoaded = list[0].date;
-        var minAllowedDate = earliestRecordedDate || dateMinusDays(new Date().toISOString().slice(0, 10), 730);
+        var minAllowedDate = getMinAllowedDate();
         if (earliestLoaded <= minAllowedDate) return;
 
-        var targetDate = dateMinusDays(earliestLoaded, Math.max(CHUNK_SIZE, Math.abs(neededStartIdx) + 5));
+        var targetDate = dateMinusDays(earliestLoaded, Math.max(CHUNK_SIZE * 2, Math.abs(neededStartIdx) + 10));
         if (targetDate < minAllowedDate) targetDate = minAllowedDate;
 
         var curMonth = targetDate.slice(0, 7);
@@ -467,22 +544,7 @@ export function renderStatsPage(params: {
           var nextM = mp[1] === 12 ? (mp[0] + 1) + '-01' : mp[0] + '-' + String(mp[1] + 1).padStart(2, '0');
           curMonth = nextM;
         }
-        if (!monthsToFetch.length) return;
-        isLoadingHistory = true;
-        try {
-          for (var i = 0; i < monthsToFetch.length; i++) {
-            var m = monthsToFetch[i];
-            var url = '/stats/api/timeline?month=' + encodeURIComponent(m) + (selectedKeyQuery ? '&key=' + encodeURIComponent(selectedKeyQuery) : '');
-            var res = await fetch(url, { credentials: 'same-origin' });
-            var data = await res.json().catch(function() { return {}; });
-            if (res.ok && data && data.ok) {
-              loadedMonths.add(m);
-              fillMonthDays(m, data.chunk || {});
-            }
-          }
-        } finally {
-          isLoadingHistory = false;
-        }
+        await fetchMonthsList(monthsToFetch);
       }
 
       function updateTimelineView() {
@@ -527,7 +589,7 @@ export function renderStatsPage(params: {
         var btnPrev = document.getElementById('btnPrevDailyChunk');
         var btnNext = document.getElementById('btnNextDailyChunk');
         var earliestInChunk = chunkItems.length ? chunkItems[0].date : '';
-        var minAllowedDate = earliestRecordedDate || dateMinusDays(new Date().toISOString().slice(0, 10), 730);
+        var minAllowedDate = (selectedYear && selectedYear !== 'all') ? (selectedYear + '-01-01') : getMinAllowedDate();
         var atBoundary = Boolean(earliestInChunk && earliestInChunk <= minAllowedDate);
         if (btnPrev) {
           var canGoPrev = !atBoundary && (start > 0 || (earliestInChunk && earliestInChunk > minAllowedDate));
@@ -560,8 +622,9 @@ export function renderStatsPage(params: {
         updateTimelineView();
       }
 
-      function renderTimelineChart() {
+      async function renderTimelineChart() {
         currentChunkOffset = 0;
+        await ensureHistoryForOffset(0);
         updateTimelineView();
       }
       window.renderTimelineChart = renderTimelineChart;

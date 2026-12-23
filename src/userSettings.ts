@@ -1439,6 +1439,7 @@ export interface UserPreferences {
   keyboardShortcuts?: boolean;
   autoCopyShareLinks?: boolean;
   relativeTimestamps?: boolean;
+  theme?: "system" | "light" | "dark";
 }
 
 export function updateUserPreferences(
@@ -1492,6 +1493,9 @@ export function updateUserPreferences(
   if (typeof patch.keyboardShortcuts === "boolean") prefs.keyboardShortcuts = patch.keyboardShortcuts;
   if (typeof patch.autoCopyShareLinks === "boolean") prefs.autoCopyShareLinks = patch.autoCopyShareLinks;
   if (typeof patch.relativeTimestamps === "boolean") prefs.relativeTimestamps = patch.relativeTimestamps;
+  if (patch.theme && ["system", "light", "dark"].includes(patch.theme)) {
+    prefs.theme = patch.theme;
+  }
 
   current.preferences = prefs;
   current.updatedAt = Date.now();
@@ -1500,6 +1504,79 @@ export function updateUserPreferences(
   return current;
 }
 
+
+export function getEffectiveUserPreferences(
+  keyId?: string,
+  workspaceKeyId?: string,
+): UserPreferences {
+  const wsPrefs =
+    workspaceKeyId && workspaceKeyId !== keyId
+      ? keySettingsMap.get(workspaceKeyId)?.preferences || {}
+      : {};
+  const keyPrefs = keyId ? keySettingsMap.get(keyId)?.preferences || {} : {};
+  return { ...wsPrefs, ...keyPrefs };
+}
+
+export function applyMcpOutputPreferences(
+  result: any,
+  prefs: UserPreferences = {},
+  durationMs?: number,
+): any {
+  if (!result || typeof result !== "object") return result;
+  const out: any = { ...result };
+  const maxKb =
+    typeof prefs.maxToolOutputKb === "number" && prefs.maxToolOutputKb >= 16
+      ? prefs.maxToolOutputKb
+      : 100;
+  const maxBytes = maxKb * 1024;
+  const format = prefs.mcpResponseFormat || "compact";
+  const allowImages = prefs.inlineImagePreviews !== false;
+
+  if (Array.isArray(out.content)) {
+    out.content = out.content.map((item: any) => {
+      if (!item || typeof item !== "object") return item;
+      if (item.type === "image" && !allowImages) {
+        return {
+          type: "text",
+          text: "[Inline image preview omitted — enable Inline image previews in Settings > AI & MCP]",
+        };
+      }
+      if (item.type === "text" && typeof item.text === "string") {
+        let text = item.text;
+        if (format === "minimal") {
+          text = text.replace(/\n{3,}/g, "\n\n").trim();
+        }
+        if (Buffer.byteLength(text, "utf8") > maxBytes) {
+          const suffix = `\n... [Output truncated at ${maxKb} KB per Settings > AI & MCP]`;
+          const targetBytes = Math.max(64, maxBytes - Buffer.byteLength(suffix, "utf8"));
+          let sliced = Buffer.from(text, "utf8").subarray(0, targetBytes).toString("utf8");
+          text = sliced + suffix;
+        }
+        return { ...item, text };
+      }
+      return item;
+    });
+  }
+
+  if (prefs.includeToolMeta === true && typeof durationMs === "number") {
+    out._meta = {
+      ...(out._meta && typeof out._meta === "object" ? out._meta : {}),
+      durationMs,
+      responseFormat: format,
+    };
+    if (Array.isArray(out.content) && out.content.length > 0) {
+      const last = out.content[out.content.length - 1];
+      if (last && last.type === "text" && typeof last.text === "string") {
+        out.content[out.content.length - 1] = {
+          ...last,
+          text: `${last.text}\n[krix: ${durationMs}ms]`,
+        };
+      }
+    }
+  }
+
+  return out;
+}
 
 // ── Sandbox Environment Variables (Global & Per-Key, Encrypted at Rest) ─────
 

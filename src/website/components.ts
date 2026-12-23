@@ -5,6 +5,7 @@ import { getTokensCss } from "./tokens.css.js";
 import { getClientScripts } from "./clientScripts.js";
 import { renderHeader, renderFooter, renderHomeFooter, renderRecaptchaNotice } from "./shell.js";
 import { renderSvg } from "./icons.js";
+import { getKeySettings, isOwnerEmail } from "../userSettings.js";
 export { renderAuthRequiredCard } from "./pages/authCard.js";
 
 export function escapeHtml(str: string): string {
@@ -182,7 +183,7 @@ export function renderCommandPaletteModal(): string {
   { name: "Settings · Credentials", path: "/settings/credentials", icon: "key", keywords: "github pat token render api key alias enterprise host" },
     { name: "Settings · Security & Guardrails", path: "/settings/security", icon: "shield-check", keywords: "aes 256 rsa 2048 sha 512 vault token proxy isolation lockdown read only sanitize pat scopes lock" },
     { name: "Settings · Workspace & Defaults", path: "/settings/workspace", icon: "terminal", keywords: "gh cli proxy shim timeout persistent shell git author email branch upload ttl presigned exclude" },
-    { name: "Settings · AI & MCP Preferences", path: "/settings/agent", icon: "sparkles", keywords: "mcp response format compact resources prompts discover tools truncation image previews metadata" },
+    { name: "Settings · AI & MCP Preferences", path: "/settings/agent", icon: "mcp", keywords: "mcp response format compact resources prompts discover tools truncation image previews metadata" },
     { name: "Settings · Git & GitHub Preferences", path: "/settings/git", icon: "github", keywords: "pull request draft commit style conventional squash merge delete branch dotfiles clone depth page size" },
     { name: "Settings · Interface & Productivity", path: "/settings/experience", icon: "layers", keywords: "store view table grid page size compact density reduced motion toast duration shortcuts auto copy timestamps" },
     { name: "Settings · Tool Permissions", path: "/settings/tools", icon: "sliders", keywords: "enable disable opt in github actions gists reset defaults" },
@@ -273,14 +274,20 @@ export interface PageShellOptions {
   recaptchaNotice?: boolean;
 }
 
-const APP_SURFACE_TABS = new Set(["upload", "store", "tools", "api", "stats"]);
+const APP_SURFACE_TABS = new Set(["upload", "store", "tools", "api", "stats", "settings"]);
 
 export function renderPageShell(options: PageShellOptions): string {
   const pageTitle = options.title ? escapeHtml(options.title) : "Krix";
   const nonceAttr = options.nonce ? `nonce="${escapeHtml(options.nonce)}"` : "";
+  // Full homepage footer renders on the homepage ("/") and signed-out auth-gated pages.
+  const isAuthGated = options.content.includes("auth-required-viewport");
   const showFooter =
-    options.footer ??
-    (options.activeTab === "home" || options.content.includes("auth-required-viewport"));
+    (options.activeTab === "home" || isAuthGated) && options.footer !== false;
+  const ownerEmail = String(options.owner?.email || "").trim().toLowerCase();
+  const serverPrefs = ownerEmail
+    ? getKeySettings(isOwnerEmail(ownerEmail) ? "primary-key" : `workspace:${ownerEmail}`)?.preferences || null
+    : null;
+  const serverPrefsJson = JSON.stringify(serverPrefs).replace(/</g, "\\u003c");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -308,7 +315,22 @@ export function renderPageShell(options: PageShellOptions): string {
   <script ${nonceAttr}>
     (function () {
       try {
-        var m = localStorage.getItem('qw-theme');
+        var sp = ${serverPrefsJson};
+        if (sp && typeof sp === 'object') {
+          if (sp.theme && ['system', 'light', 'dark'].indexOf(sp.theme) !== -1 && !localStorage.getItem('qw-theme')) {
+            localStorage.setItem('qw-theme', sp.theme);
+            localStorage.setItem('krix-theme-mode', sp.theme);
+          }
+          if (typeof sp.compactDensity === 'boolean') localStorage.setItem('krix-compact', sp.compactDensity ? 'true' : 'false');
+          if (typeof sp.reducedMotion === 'boolean') localStorage.setItem('krix-reduced-motion', sp.reducedMotion ? 'true' : 'false');
+          if (typeof sp.toastDurationMs === 'number') localStorage.setItem('krix-toast-ms', String(sp.toastDurationMs));
+          if (typeof sp.keyboardShortcuts === 'boolean') localStorage.setItem('krix-shortcuts', sp.keyboardShortcuts ? 'true' : 'false');
+          if (sp.defaultStoreView) localStorage.setItem('krix-store-view', sp.defaultStoreView);
+          if (typeof sp.uiPageSize === 'number') localStorage.setItem('krix-page-size', String(sp.uiPageSize));
+          if (typeof sp.autoCopyShareLinks === 'boolean') localStorage.setItem('krix-autocopy', sp.autoCopyShareLinks ? 'true' : 'false');
+          if (typeof sp.relativeTimestamps === 'boolean') localStorage.setItem('krix-rel-time', sp.relativeTimestamps ? 'true' : 'false');
+        }
+        var m = localStorage.getItem('qw-theme') || (sp && sp.theme) || 'system';
         if (m !== 'dark' && m !== 'light') m = 'system';
         var dark = m === 'dark' || (m === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
@@ -339,7 +361,7 @@ export function renderPageShell(options: PageShellOptions): string {
         ${options.content}
         ${options.recaptchaNotice ? renderRecaptchaNotice() : ""}
       </main>
-      ${showFooter ? (options.activeTab === "home" ? renderHomeFooter(options.owner) : renderFooter()) : ""}
+      ${showFooter ? renderHomeFooter(options.owner) : ""}
     </div>
   </div>
 
@@ -364,8 +386,24 @@ export function renderPageShell(options: PageShellOptions): string {
       applyTheme(initialMode);
       window.setThemeMode = function(mode) {
         var nextMode = ['system', 'light', 'dark'].includes(mode) ? mode : 'system';
-        localStorage.setItem('qw-theme', nextMode);
+        try {
+          localStorage.setItem('qw-theme', nextMode);
+          localStorage.setItem('krix-theme-mode', nextMode);
+        } catch (e) {}
         applyTheme(nextMode);
+        document.querySelectorAll('[data-theme-mode]').forEach(function (el) {
+          var on = el.getAttribute('data-theme-mode') === nextMode;
+          el.classList.toggle('active', on);
+          el.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        if (${Boolean(options.owner)}) {
+          fetch('/settings/api/preferences', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ theme: nextMode }),
+            credentials: 'same-origin'
+          }).catch(function() {});
+        }
       };
       window.toggleTheme = function() {
         window.setThemeMode(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
