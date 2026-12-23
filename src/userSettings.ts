@@ -43,6 +43,7 @@ export interface UserQuotaConfig {
   ulimitProc: number;
   ulimitFile: number;
   rateLimitPerMin: number;
+  dailyRequestLimit: number;
 }
 
 export type ToolRiskLevel = "safe" | "low" | "moderate" | "high" | "critical";
@@ -178,6 +179,7 @@ export function getUserQuota(role: UserRole): UserQuotaConfig {
       ulimitProc: 2048,
       ulimitFile: 1048576,
       rateLimitPerMin: 600,
+      dailyRequestLimit: 100000,
     };
   }
 
@@ -191,6 +193,7 @@ export function getUserQuota(role: UserRole): UserQuotaConfig {
     ulimitProc: 204, // 1/10th of 2048
     ulimitFile: 104857, // 1/10th of 1048576
     rateLimitPerMin: 60, // 1/10th of 600
+    dailyRequestLimit: 500,
   };
 }
 

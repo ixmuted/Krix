@@ -441,3 +441,81 @@ export function registerToolDiscovery(
     },
   );
 }
+
+// ---------------------------------------------------------------------------
+// 5. Lightweight MCP App UI Resources (ui://) & Elicitation Helpers
+// ---------------------------------------------------------------------------
+
+export function buildElicitationSchema(
+  title: string,
+  fields: Array<{
+    name: string;
+    label: string;
+    type?: "string" | "boolean" | "number";
+    required?: boolean;
+    description?: string;
+  }>,
+): {
+  title: string;
+  type: "object";
+  properties: Record<string, { type: string; title: string; description?: string }>;
+  required: string[];
+} {
+  const properties: Record<string, { type: string; title: string; description?: string }> = {};
+  const required: string[] = [];
+  for (const f of fields) {
+    properties[f.name] = {
+      type: f.type || "string",
+      title: f.label,
+      ...(f.description ? { description: f.description } : {}),
+    };
+    if (f.required) required.push(f.name);
+  }
+  return { title, type: "object", properties, required };
+}
+
+export function registerKrixUiResources(
+  server: McpServer,
+  sessionId: string,
+  getContextSummary?: () => {
+    repo?: string;
+    branch?: string;
+    envCount?: number;
+    sandboxActive?: boolean;
+  },
+): void {
+  const safeEsc = (v: string) =>
+    v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  server.resource(
+    "krix-ui-status-card",
+    "ui://krix/status-card",
+    {
+      description: "Compact interactive HTML status card for MCP App-capable clients showing active repo, branch, and sandbox state.",
+      mimeType: "text/html+mcp",
+    },
+    async () => {
+      const info = getContextSummary ? getContextSummary() : {};
+      const repo = safeEsc(info.repo || "No active repository");
+      const branch = safeEsc(info.branch || "—");
+      const envCount = Number(info.envCount || 0);
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:12px;font:13px/1.45 system-ui,-apple-system,sans-serif;background:#111;color:#f4f4f5}
+.card{border:1px solid #27272a;border-radius:10px;padding:12px 14px;background:#18181b}
+.title{font-weight:600;font-size:14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.pill{font-size:11px;padding:2px 8px;border-radius:999px;background:#27272a;color:#a1a1aa}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.k{font-size:11px;color:#a1a1aa}.v{font-family:ui-monospace,monospace;font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body><div class="card"><div class="title"><span>Krix Workspace</span><span class="pill">${info.sandboxActive ? "Sandbox active" : "Ready"}</span></div><div class="grid"><div><div class="k">Repository</div><div class="v">${repo}</div></div><div><div class="k">Branch</div><div class="v">${branch}</div></div><div><div class="k">Env vars</div><div class="v">${envCount} configured</div></div></div></div></body></html>`;
+      return {
+        contents: [
+          {
+            uri: "ui://krix/status-card",
+            mimeType: "text/html+mcp",
+            text: html,
+          },
+        ],
+      };
+    },
+  );
+}

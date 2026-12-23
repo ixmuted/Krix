@@ -54,7 +54,7 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
       </div>
     </div>
 
-    <div class="stats" style="margin-bottom:16px;">
+    <div class="stats equal-stats" style="margin-bottom:16px;">
       <div class="stat">
         <div class="stat-label">Folder</div>
         <div class="stat-value sm"><code id="valSessionFolder" class="inline-code">N/A</code></div>

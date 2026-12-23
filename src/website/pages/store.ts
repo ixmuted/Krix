@@ -85,7 +85,7 @@ export function renderStorePage(params: {
       </div>
     </div>
 
-    <div class="stats" style="margin-bottom:16px;">
+    <div class="stats equal-stats" style="margin-bottom:16px;">
       <div class="stat"><div class="stat-label">Total Stored Files</div><div id="valTotalFiles" class="stat-value">${totalFiles}</div><div class="list-meta" style="margin-top:2px;">Registered repository objects</div></div>
       <div class="stat"><div class="stat-label">Storage Used</div><div id="valTotalBytes" class="stat-value">${formatBytes(totalBytes)}</div><div class="list-meta" style="margin-top:2px;">Current storage consumed</div></div>
       <div class="stat"><div class="stat-label">Permanent Files</div><div id="valPermanentFiles" class="stat-value">${permanentCount}</div><div class="list-meta" style="margin-top:2px;">Kept until you delete them</div></div>

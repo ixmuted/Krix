@@ -447,13 +447,14 @@ export function renderStatsPage(params: {
         var list = getSortedTimeline('all');
         if (!list.length) return;
         var neededStartIdx = list.length + (targetOffset - 1) * CHUNK_SIZE;
-        if (neededStartIdx >= 0) return;
+        if (neededStartIdx > 0) return;
 
         var earliestLoaded = list[0].date;
-        if (earliestRecordedDate && earliestLoaded <= earliestRecordedDate) return;
+        var minAllowedDate = earliestRecordedDate || dateMinusDays(new Date().toISOString().slice(0, 10), 730);
+        if (earliestLoaded <= minAllowedDate) return;
 
-        var targetDate = dateMinusDays(earliestLoaded, Math.abs(neededStartIdx) + 5);
-        if (earliestRecordedDate && targetDate < earliestRecordedDate) targetDate = earliestRecordedDate;
+        var targetDate = dateMinusDays(earliestLoaded, Math.max(CHUNK_SIZE, Math.abs(neededStartIdx) + 5));
+        if (targetDate < minAllowedDate) targetDate = minAllowedDate;
 
         var curMonth = targetDate.slice(0, 7);
         var endMonth = earliestLoaded.slice(0, 7);
@@ -526,12 +527,10 @@ export function renderStatsPage(params: {
         var btnPrev = document.getElementById('btnPrevDailyChunk');
         var btnNext = document.getElementById('btnNextDailyChunk');
         var earliestInChunk = chunkItems.length ? chunkItems[0].date : '';
-        var atBoundary = Boolean(
-          (earliestRecordedDate && earliestInChunk && earliestInChunk <= earliestRecordedDate) ||
-          (!earliestRecordedDate && start <= 0)
-        );
+        var minAllowedDate = earliestRecordedDate || dateMinusDays(new Date().toISOString().slice(0, 10), 730);
+        var atBoundary = Boolean(earliestInChunk && earliestInChunk <= minAllowedDate);
         if (btnPrev) {
-          var canGoPrev = !atBoundary && (start > 0 || !earliestRecordedDate ? start > 0 : earliestInChunk > earliestRecordedDate);
+          var canGoPrev = !atBoundary && (start > 0 || (earliestInChunk && earliestInChunk > minAllowedDate));
           btnPrev.disabled = !canGoPrev;
           btnPrev.style.opacity = canGoPrev ? '1' : '0.35';
           btnPrev.style.cursor = canGoPrev ? 'pointer' : 'not-allowed';

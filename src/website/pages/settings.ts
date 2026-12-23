@@ -1,7 +1,7 @@
 // Workspace & Account Settings Hub + Dedicated Sub-Pages
 // Styled natively with Krix design tokens (--bg-surface-*, --border-subtle, --fg-*).
 
-import { renderPageShell, escapeHtml } from "../components.js";
+import { renderPageShell, escapeHtml, renderCustomDropdown } from "../components.js";
 import { renderSvg } from "../icons.js";
 import {
   blockedToolReasonLabel,
@@ -21,7 +21,8 @@ export type SettingsSection =
   | "experience"
   | "tools"
   | "quota"
-  | "appearance";
+  | "appearance"
+  | "shortcuts";
 
 export function renderSettingsPage(params: {
   base: string;
@@ -40,6 +41,7 @@ export function renderSettingsPage(params: {
   sandboxAllowed?: boolean;
   toolStates?: Record<string, { enabled: boolean; reason?: string; remembered?: boolean }>;
   globalLocked?: boolean;
+  dailyRequestsToday?: number;
 }): string {
   const section: SettingsSection = params.section || "hub";
   const isOwner = !!(params.isOwner || params.isServerOwner);
@@ -204,16 +206,16 @@ export function renderSettingsPage(params: {
     href: string,
     icon: string,
     title: string,
-    desc: string,
-    tone = "neutral",
+    descDesktop: string,
+    descMobile: string,
     pill = "",
     dot = "",
   ) => `
     <a href="${href}" class="settings-nav-tile">
-      <span class="settings-nav-icon tone-${tone}">${renderSvg(icon, 18)}</span>
+      <span class="settings-nav-icon tone-neutral">${renderSvg(icon, 18)}</span>
       <span class="settings-nav-body">
         <span class="settings-nav-title">${escapeHtml(title)}</span>
-        <span class="settings-nav-desc">${escapeHtml(desc)}</span>
+        <span class="settings-nav-desc"><span class="desc-desktop">${escapeHtml(descDesktop)}</span><span class="desc-mobile">${escapeHtml(descMobile)}</span></span>
       </span>
       ${pill ? `<span class="settings-tile-pill">${dot ? `<span class="settings-pill-dot ${dot}"></span>` : ""}<span>${escapeHtml(pill)}</span></span>` : ""}
       <span class="settings-nav-chevron">${renderSvg("chevron-right", 16)}</span>
@@ -262,25 +264,26 @@ export function renderSettingsPage(params: {
 
     <div class="settings-group-label">Account</div>
     <div class="settings-tile-group">
-      ${navTile("/settings/account", "settings-account", "Account", "Profile, display name & session", "neutral")}
-      ${navTile("/settings/quota", "settings-quota", "Resource quota", "Storage and workspace limits", "neutral")}
-      ${navTile("/settings/credentials", "settings-credentials", "Credentials", "GitHub token & Render API key", "neutral")}
+      ${navTile("/settings/account", "settings-account", "Account", "Manage your profile and active session", "Profile & session")}
+      ${navTile("/settings/quota", "settings-quota", "Resource quota", "Daily request limits and workspace storage", "Usage & limits")}
+      ${navTile("/settings/credentials", "settings-credentials", "Credentials", "Connected GitHub and Render tokens", "API tokens")}
     </div>
 
     <div class="settings-group-label">Workspace & Sandbox</div>
     <div class="settings-tile-group">
-      ${navTile("/settings/env", "settings-env", "Environment variables", "Global sandbox variables available to every key", "neutral", globalEnvVars.length > 0 ? `${globalEnvVars.length} ${globalEnvVars.length === 1 ? "var" : "vars"}` : "", globalEnvVars.length > 0 ? "on" : "")}
-      ${navTile("/settings/workspace", "settings-workspace", "Workspace defaults", "CLI shim, timeouts & Git identity", "neutral")}
-      ${navTile("/settings/security", "settings-guardrails", "Permissions & safety", "Read-only mode, filters & tool lock", "neutral", globalLocked ? "Locked" : "")}
-      ${navTile("/settings/agent", "settings-gemini", "AI & MCP", "Resources, prompts & output format", "gemini")}
-      ${navTile("/settings/git", "settings-git", "Git & GitHub", "PR defaults, commits & cloning", "neutral")}
+      ${navTile("/settings/env", "settings-env", "Environment variables", "Encrypted global variables injected into sandboxes", "Global env vars", globalEnvVars.length > 0 ? `${globalEnvVars.length} ${globalEnvVars.length === 1 ? "var" : "vars"}` : "", globalEnvVars.length > 0 ? "on" : "")}
+      ${navTile("/settings/workspace", "settings-workspace", "Workspace defaults", "Default sandbox behavior and Git author", "Sandbox defaults")}
+      ${navTile("/settings/security", "settings-guardrails", "Permissions & safety", "Default guardrails and tool lock controls", "Safety controls")}
+      ${navTile("/settings/agent", "settings-gemini", "AI & MCP", "Protocol capabilities and response output", "MCP behavior")}
+      ${navTile("/settings/git", "settings-git", "Git & GitHub", "Repository workflow and pull request defaults", "Git workflow")}
     </div>
 
     <div class="settings-group-label">App</div>
     <div class="settings-tile-group">
-      ${navTile("/settings/tools", "settings-tools", "Tool permissions", "Enable or disable available tools", "neutral", `${enabledToolCount}/${totalTools}`)}
-      ${navTile("/settings/experience", "settings-interface", "Interface", "Layout, density, motion & shortcuts", "neutral")}
-      ${navTile("/settings/appearance", "settings-appearance", "Appearance & alerts", "Theme mode and notifications", "neutral")}
+      ${navTile("/settings/tools", "settings-tools", "Tool permissions", "Control which tools are enabled by default", "Manage tools", `${enabledToolCount}/${totalTools}`)}
+      ${navTile("/settings/experience", "settings-interface", "Interface", "Layout, pagination, and workspace behavior", "Display & layout")}
+      ${navTile("/settings/appearance", "settings-appearance", "Appearance & alerts", "Color theme and browser notifications", "Theme & alerts")}
+      ${navTile("/settings/shortcuts", "settings-shortcuts", "Keyboard shortcuts", "Quick navigation and search keybindings", "Keybindings")}
     </div>
   `;
 
@@ -300,7 +303,6 @@ export function renderSettingsPage(params: {
             <span class="badge settings-role-badge">${escapeHtml(roleBadge)}</span>
           </div>
           <div class="settings-profile-meta">${escapeHtml(userEmail)}</div>
-          <div class="settings-sync-note">${renderSvg("settings-google-sync", 12)}<span>Photo synced from your Google account</span></div>
         </div>
       </div>
       <div class="settings-divider"></div>
@@ -355,11 +357,17 @@ export function renderSettingsPage(params: {
       <div class="stack settings-form-stack" id="githubHostForm">
         <div class="field">
           <label for="secGithubAlias">Sandbox alias</label>
-          <input type="text" id="secGithubAlias" class="input mono" value="${escapeHtml(String(keySettings.githubAlias || ""))}" data-initial="${escapeHtml(String(keySettings.githubAlias || ""))}" placeholder="e.g. ixmuted">
+          <div class="settings-secret-control">
+            <input type="text" id="secGithubAlias" class="input mono" value="${escapeHtml(String(keySettings.githubAlias || ""))}" data-initial="${escapeHtml(String(keySettings.githubAlias || ""))}" data-editing="false" readonly tabindex="-1" placeholder="e.g. ixmuted">
+            <button type="button" class="btn ghost icon" onclick="togglePlainFieldEdit('secGithubAlias')" title="Edit sandbox alias" aria-label="Edit sandbox alias">${renderSvg("edit", 15)}</button>
+          </div>
         </div>
         <div class="field">
           <label for="secGithubHost">GitHub host</label>
-          <input type="text" id="secGithubHost" class="input mono" value="${escapeHtml(githubHost)}" data-initial="${escapeHtml(githubHost)}" placeholder="github.com">
+          <div class="settings-secret-control">
+            <input type="text" id="secGithubHost" class="input mono" value="${escapeHtml(githubHost)}" data-initial="${escapeHtml(githubHost)}" data-editing="false" readonly tabindex="-1" placeholder="github.com">
+            <button type="button" class="btn ghost icon" onclick="togglePlainFieldEdit('secGithubHost')" title="Edit GitHub host" aria-label="Edit GitHub host">${renderSvg("edit", 15)}</button>
+          </div>
         </div>
       </div>
       ${actionBar("githubHostActions", "saveSecurityIdentitySettings()", "cancelGithubHostSettings()", "Save changes", "saveGithubHostBtn")}
@@ -437,13 +445,7 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">Default command timeout</div><div class="row-desc">Applies when no timeout is specified.</div></div>
           <div class="settings-select-wrap">
-            <select id="wsExecTimeout" class="input mono settings-select" onchange="updateWorkspaceNumber('defaultExecTimeoutSec', Number(this.value))">
-              <option value="15" ${defaultExecTimeoutSec === 15 ? "selected" : ""}>15s</option>
-              <option value="30" ${defaultExecTimeoutSec === 30 ? "selected" : ""}>30s</option>
-              <option value="60" ${defaultExecTimeoutSec === 60 ? "selected" : ""}>60s</option>
-              <option value="90" ${defaultExecTimeoutSec === 90 ? "selected" : ""}>90s</option>
-              <option value="120" ${defaultExecTimeoutSec === 120 ? "selected" : ""}>120s</option>
-            </select>
+            ${renderCustomDropdown({ id: "wsExecTimeout", options: [{ value: "15", label: "15s" }, { value: "30", label: "30s" }, { value: "60", label: "60s" }, { value: "90", label: "90s" }, { value: "120", label: "120s" }], selectedValue: String(defaultExecTimeoutSec), onchange: "updateWorkspaceNumber('defaultExecTimeoutSec', Number(this.value))", ariaLabel: "Default command timeout" })}
           </div>
         </div>
       </div>
@@ -475,24 +477,13 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">Link expiry</div><div class="row-desc">Lifetime of temporary upload URLs.</div></div>
           <div class="settings-select-wrap">
-            <select id="wsPresignedTtl" class="input mono settings-select" onchange="updateWorkspaceNumber('presignedUrlTtlMin', Number(this.value))">
-              <option value="5" ${presignedUrlTtlMin === 5 ? "selected" : ""}>5 min</option>
-              <option value="10" ${presignedUrlTtlMin === 10 ? "selected" : ""}>10 min</option>
-              <option value="15" ${presignedUrlTtlMin === 15 ? "selected" : ""}>15 min</option>
-              <option value="30" ${presignedUrlTtlMin === 30 ? "selected" : ""}>30 min</option>
-              <option value="60" ${presignedUrlTtlMin === 60 ? "selected" : ""}>60 min</option>
-            </select>
+            ${renderCustomDropdown({ id: "wsPresignedTtl", options: [{ value: "5", label: "5 min" }, { value: "10", label: "10 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" }, { value: "60", label: "60 min" }], selectedValue: String(presignedUrlTtlMin), onchange: "updateWorkspaceNumber('presignedUrlTtlMin', Number(this.value))", ariaLabel: "Upload link expiry" })}
           </div>
         </div>
         <div class="row settings-row">
           <div><div class="row-title">Max files per link</div><div class="row-desc">Limit for a single upload URL.</div></div>
           <div class="settings-select-wrap">
-            <select id="wsPresignedMaxFiles" class="input mono settings-select" onchange="updateWorkspaceNumber('presignedUrlMaxFiles', Number(this.value))">
-              <option value="1" ${presignedUrlMaxFiles === 1 ? "selected" : ""}>1</option>
-              <option value="5" ${presignedUrlMaxFiles === 5 ? "selected" : ""}>5</option>
-              <option value="10" ${presignedUrlMaxFiles === 10 ? "selected" : ""}>10</option>
-              <option value="20" ${presignedUrlMaxFiles === 20 ? "selected" : ""}>20</option>
-            </select>
+            ${renderCustomDropdown({ id: "wsPresignedMaxFiles", options: [{ value: "1", label: "1" }, { value: "5", label: "5" }, { value: "10", label: "10" }, { value: "20", label: "20" }], selectedValue: String(presignedUrlMaxFiles), onchange: "updateWorkspaceNumber('presignedUrlMaxFiles', Number(this.value))", ariaLabel: "Max files per link" })}
           </div>
         </div>
       </div>
@@ -533,22 +524,13 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">Response format</div><div class="row-desc">Verbosity of tool replies.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('mcpResponseFormat', this.value)">
-              <option value="compact" ${mcpResponseFormat === "compact" ? "selected" : ""}>Compact</option>
-              <option value="detailed" ${mcpResponseFormat === "detailed" ? "selected" : ""}>Detailed</option>
-              <option value="minimal" ${mcpResponseFormat === "minimal" ? "selected" : ""}>Minimal</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefMcpResponseFormat", options: [{ value: "compact", label: "Compact" }, { value: "detailed", label: "Detailed" }, { value: "minimal", label: "Minimal" }], selectedValue: mcpResponseFormat, onchange: "updatePrefValue('mcpResponseFormat', this.value)", ariaLabel: "Response format" })}
           </div>
         </div>
         <div class="row settings-row">
           <div><div class="row-title">Output truncation</div><div class="row-desc">Maximum size for command logs.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('maxToolOutputKb', Number(this.value))">
-              <option value="32" ${maxToolOutputKb === 32 ? "selected" : ""}>32 KB</option>
-              <option value="64" ${maxToolOutputKb === 64 ? "selected" : ""}>64 KB</option>
-              <option value="100" ${maxToolOutputKb === 100 ? "selected" : ""}>100 KB</option>
-              <option value="256" ${maxToolOutputKb === 256 ? "selected" : ""}>256 KB</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefMaxToolOutputKb", options: [{ value: "32", label: "32 KB" }, { value: "64", label: "64 KB" }, { value: "100", label: "100 KB" }, { value: "256", label: "256 KB" }], selectedValue: String(maxToolOutputKb), onchange: "updatePrefValue('maxToolOutputKb', Number(this.value))", ariaLabel: "Output truncation" })}
           </div>
         </div>
         <div class="row settings-row">
@@ -580,11 +562,7 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">Commit style</div><div class="row-desc">Preferred commit message format.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('commitStyle', this.value)">
-              <option value="conventional" ${commitStyle === "conventional" ? "selected" : ""}>Conventional</option>
-              <option value="concise" ${commitStyle === "concise" ? "selected" : ""}>Concise</option>
-              <option value="detailed" ${commitStyle === "detailed" ? "selected" : ""}>Detailed</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefCommitStyle", options: [{ value: "conventional", label: "Conventional" }, { value: "concise", label: "Concise" }, { value: "detailed", label: "Detailed" }], selectedValue: commitStyle, onchange: "updatePrefValue('commitStyle', this.value)", ariaLabel: "Commit style" })}
           </div>
         </div>
         <div class="row settings-row">
@@ -604,23 +582,13 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">List page size</div><div class="row-desc">Items per page for issues and PRs.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('githubPerPage', Number(this.value))">
-              <option value="15" ${githubPerPage === 15 ? "selected" : ""}>15</option>
-              <option value="30" ${githubPerPage === 30 ? "selected" : ""}>30</option>
-              <option value="50" ${githubPerPage === 50 ? "selected" : ""}>50</option>
-              <option value="100" ${githubPerPage === 100 ? "selected" : ""}>100</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefGithubPerPage", options: [{ value: "15", label: "15" }, { value: "30", label: "30" }, { value: "50", label: "50" }, { value: "100", label: "100" }], selectedValue: String(githubPerPage), onchange: "updatePrefValue('githubPerPage', Number(this.value))", ariaLabel: "List page size" })}
           </div>
         </div>
         <div class="row settings-row">
           <div><div class="row-title">Clone depth</div><div class="row-desc">Shallow clones are faster for large repos.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('gitCloneDepth', Number(this.value))">
-              <option value="1" ${gitCloneDepth === 1 ? "selected" : ""}>Shallow (1)</option>
-              <option value="20" ${gitCloneDepth === 20 ? "selected" : ""}>20 commits</option>
-              <option value="50" ${gitCloneDepth === 50 ? "selected" : ""}>50 commits</option>
-              <option value="0" ${gitCloneDepth === 0 ? "selected" : ""}>Full history</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefGitCloneDepth", options: [{ value: "1", label: "Shallow (1)" }, { value: "20", label: "20 commits" }, { value: "50", label: "50 commits" }, { value: "0", label: "Full history" }], selectedValue: String(gitCloneDepth), onchange: "updatePrefValue('gitCloneDepth', Number(this.value))", ariaLabel: "Clone depth" })}
           </div>
         </div>
         <div class="row settings-row">
@@ -644,20 +612,13 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">Default files view</div><div class="row-desc">Initial layout on the Files page.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('defaultStoreView', this.value, 'krix-store-view')">
-              <option value="table" ${defaultStoreView === "table" ? "selected" : ""}>Table</option>
-              <option value="grid" ${defaultStoreView === "grid" ? "selected" : ""}>Grid</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefDefaultStoreView", options: [{ value: "table", label: "Table" }, { value: "grid", label: "Grid" }], selectedValue: defaultStoreView, onchange: "updatePrefValue('defaultStoreView', this.value, 'krix-store-view')", ariaLabel: "Default files view" })}
           </div>
         </div>
         <div class="row settings-row">
           <div><div class="row-title">Items per page</div><div class="row-desc">Default pagination count.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('uiPageSize', Number(this.value), 'krix-page-size')">
-              <option value="10" ${uiPageSize === 10 ? "selected" : ""}>10</option>
-              <option value="24" ${uiPageSize === 24 ? "selected" : ""}>24</option>
-              <option value="48" ${uiPageSize === 48 ? "selected" : ""}>48</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefUiPageSize", options: [{ value: "10", label: "10 items" }, { value: "24", label: "24 items" }, { value: "36", label: "36 items" }, { value: "48", label: "48 items" }], selectedValue: String(uiPageSize), onchange: "updatePrefValue('uiPageSize', Number(this.value), 'krix-page-size')", ariaLabel: "Items per page" })}
           </div>
         </div>
         <div class="row settings-row">
@@ -677,12 +638,7 @@ export function renderSettingsPage(params: {
         <div class="row settings-row">
           <div><div class="row-title">Toast duration</div><div class="row-desc">How long status messages stay visible.</div></div>
           <div class="settings-select-wrap">
-            <select class="input mono settings-select" onchange="updatePrefValue('toastDurationMs', Number(this.value), 'krix-toast-ms')">
-              <option value="2000" ${toastDurationMs === 2000 ? "selected" : ""}>2s</option>
-              <option value="3400" ${toastDurationMs === 3400 ? "selected" : ""}>3.4s</option>
-              <option value="5000" ${toastDurationMs === 5000 ? "selected" : ""}>5s</option>
-              <option value="8000" ${toastDurationMs === 8000 ? "selected" : ""}>8s</option>
-            </select>
+            ${renderCustomDropdown({ id: "prefToastDurationMs", options: [{ value: "2000", label: "2s" }, { value: "3400", label: "3.4s" }, { value: "5000", label: "5s" }, { value: "8000", label: "8s" }], selectedValue: String(toastDurationMs), onchange: "updatePrefValue('toastDurationMs', Number(this.value), 'krix-toast-ms')", ariaLabel: "Toast duration" })}
           </div>
         </div>
         <div class="row settings-row">
@@ -772,8 +728,8 @@ export function renderSettingsPage(params: {
     <div class="panel settings-panel danger">
       <div class="rows">
         <div class="row settings-row">
-          <div><div class="row-title">Reset overrides</div><div class="row-desc">Restore all tool permissions to their defaults.</div></div>
-          <button type="button" class="btn danger" onclick="resetToolDefaults()">${renderSvg("refresh", 15)}<span>Reset</span></button>
+          <div><div class="row-title">Reset Tool Permissions</div><div class="row-desc">Reset all tool access overrides back to default permissions.</div></div>
+          <button type="button" class="btn danger danger-zone-btn" onclick="resetToolDefaults()">${renderSvg("refresh", 15)}<span>Reset tools</span></button>
         </div>
       </div>
     </div>
@@ -783,19 +739,36 @@ export function renderSettingsPage(params: {
   // Resource quota
   // ---------------------------------------------------------------------------
 
+  const dailyLimit = Number(params.userQuota?.dailyRequestLimit || (isOwner ? 100000 : 500));
+  const dailyUsed = Math.max(0, Number(params.dailyRequestsToday || 0));
+  const dailyPct = Math.min(100, Math.round((dailyUsed / Math.max(1, dailyLimit)) * 100));
+  const dailyLimitFormatted = dailyLimit.toLocaleString();
+
   const quotaHtml = `
     ${pageHead("Resource quota", isOwner ? "Owner workspace limits." : "Standard workspace limits.")}
 
+    <div class="panel settings-panel">
+      <div class="settings-panel-head" style="margin-bottom:10px;">
+        <div>
+          <h2 class="panel-title">Daily usage</h2>
+          <p class="settings-sub">Requests made today across your workspace keys (resets at 00:00 UTC).</p>
+        </div>
+        <span class="badge tabular">${dailyUsed.toLocaleString()} / ${dailyLimitFormatted}</span>
+      </div>
+      <div class="progress" style="margin-top:6px;"><span style="width:${dailyPct}%;"></span></div>
+      <div class="list-meta tabular" style="margin-top:8px;">${dailyPct}% of daily limit used · ${Math.max(0, dailyLimit - dailyUsed).toLocaleString()} remaining today</div>
+    </div>
+
     <div class="stats settings-quota-grid">
       <div class="stat">
-        <div class="stat-label">${renderSvg("database", 14)}<span>Storage</span></div>
-        <div class="stat-value tabular">${quotaLimitDisplay}</div>
-        <div class="list-meta">Cloud &amp; sandbox</div>
+        <div class="stat-label">${renderSvg("activity", 14)}<span>Daily limit</span></div>
+        <div class="stat-value sm mono tabular">${dailyLimitFormatted}</div>
+        <div class="list-meta">Requests per day</div>
       </div>
       <div class="stat">
-        <div class="stat-label">${renderSvg("settings-account", 14)}<span>Tier</span></div>
-        <div class="stat-value sm">${roleBadge}</div>
-        <div class="list-meta">Account role</div>
+        <div class="stat-label">${renderSvg("database", 14)}<span>Storage</span></div>
+        <div class="stat-value sm mono tabular">${quotaLimitDisplay}</div>
+        <div class="list-meta">Cloud &amp; sandbox</div>
       </div>
       <div class="stat">
         <div class="stat-label">${renderSvg("settings-workspace", 14)}<span>Buffer limit</span></div>
@@ -813,8 +786,12 @@ export function renderSettingsPage(params: {
       <h2 class="panel-title settings-section-title">Plan details</h2>
       <div class="rows">
         <div class="row settings-row">
-          <div><div class="row-title">Account tier</div><div class="row-desc">Determines storage, output buffer, and process limits.</div></div>
+          <div><div class="row-title">Account tier</div><div class="row-desc">Determines daily request quota, storage, and process limits.</div></div>
           <span class="badge">${escapeHtml(roleBadge)}</span>
+        </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Daily request limit</div><div class="row-desc">Maximum API and MCP tool calls per 24 hours.</div></div>
+          <span class="badge tabular">${dailyLimitFormatted} / day</span>
         </div>
         <div class="row settings-row">
           <div><div class="row-title">Sandbox access</div><div class="row-desc">Isolated container for running builds, scripts, and git.</div></div>
@@ -874,96 +851,120 @@ export function renderSettingsPage(params: {
   // ---------------------------------------------------------------------------
 
   const envRowsHtml = globalEnvVars.length > 0
-    ? globalEnvVars.map((v) => {
+    ? `<div class="rows">${globalEnvVars.map((v) => {
         const masked = maskEnvVal(v.value, v.secret !== false);
         const safeName = escapeHtml(v.name);
         const safeVal = escapeHtml(v.value);
         const safeNote = escapeHtml(v.note || "");
         const jsName = JSON.stringify(v.name).replace(/'/g, "\'");
         return `
-        <div class="env-row" data-env-name="${safeName}">
-          <div class="env-row-main">
-            <div class="env-row-top">
-              <code class="env-var-key">${safeName}</code>
-              <span class="env-scope-pill global">Global</span>
-              ${v.secret !== false ? `<span class="env-scope-pill">Masked</span>` : ""}
+        <div class="row settings-row" data-env-name="${safeName}">
+          <div style="min-width:0;">
+            <div class="row-title mono" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span>${safeName}</span>
+              ${v.secret !== false ? `<span class="badge" style="font-size:11px;">Secret</span>` : ""}
             </div>
-            <div class="env-var-val mono" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
-            ${safeNote ? `<div class="env-var-note">${safeNote}</div>` : ""}
+            <div class="row-desc mono env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(masked)}</div>
+            ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
           </div>
-          <div class="env-row-actions">
+          <div class="cluster" style="gap:4px; flex-shrink:0;">
             <button type="button" class="btn ghost icon" onclick="toggleEnvRowReveal(this)" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
             <button type="button" class="btn ghost icon" onclick="copyEnvRowValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 15)}</button>
             <button type="button" class="btn ghost icon" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 15)}</button>
-            <button type="button" class="btn ghost icon danger-icon" onclick="deleteGlobalEnvVar(${jsName})" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
+            <button type="button" class="btn ghost icon" onclick="deleteGlobalEnvVar(${jsName})" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
           </div>
         </div>`;
-      }).join("")
-    : `<div class="env-empty">
-        <div class="env-empty-icon">${renderSvg("settings-env", 22)}</div>
-        <div class="env-empty-title">No global environment variables yet</div>
-        <div class="env-empty-desc">Add a variable above and your AI can access it immediately as <code class="mono">$NAME</code> inside any sandbox command.</div>
-      </div>`;
+      }).join("")}</div>`
+    : `<div class="empty" style="padding:28px 16px;">No global environment variables configured yet.</div>`;
 
   const envHtml = `
-    ${pageHead("Environment variables", "Global variables injected into every sandbox by default. Per-key overrides can be set in API Key Settings.", "statusEnv")}
+    ${pageHead("Environment variables", "Global variables injected into every sandbox by default.", "statusEnv")}
 
     <div class="panel settings-panel">
-      <div class="settings-panel-head">
+      <div class="settings-panel-head" style="margin-bottom:14px;">
         <div>
-          <h2 class="panel-title" id="envFormTitle">Add global variable</h2>
-          <p class="settings-sub">Encrypted at rest with AES-256-GCM. Available to all your API keys unless overridden per key.</p>
+          <h2 class="panel-title" id="envFormTitle">Add variable</h2>
+          <p class="settings-sub">Encrypted at rest and available to all API keys as <code class="mono">$NAME</code>.</p>
         </div>
-        <span class="badge">${globalEnvVars.length} / 50</span>
+        <span class="badge tabular">${globalEnvVars.length} / 50</span>
       </div>
 
-      <div class="env-form-grid" style="margin-top:14px;">
+      <div class="stack settings-form-stack">
         <div class="field">
-          <label for="envVarName">Variable name</label>
+          <label for="envVarName">Name</label>
           <input type="text" id="envVarName" class="input mono" placeholder="e.g. OPENAI_API_KEY" maxlength="64" autocomplete="off" spellcheck="false">
         </div>
         <div class="field">
           <label for="envVarValue">Value</label>
           <div class="settings-secret-control">
-            <input type="password" id="envVarValue" class="input mono" placeholder="Enter value..." autocomplete="new-password">
+            <input type="password" id="envVarValue" class="input mono" placeholder="Enter value" autocomplete="new-password">
             <button type="button" class="btn ghost icon" onclick="toggleEnvInputMask()" title="Show or hide input" aria-label="Show or hide input">${renderSvg("eye", 15)}</button>
           </div>
         </div>
-        <div class="field env-form-span">
-          <label for="envVarNote">Note <span style="font-weight:400; color:var(--fg-muted);">(optional)</span></label>
+        <div class="field">
+          <label for="envVarNote">Note (optional)</label>
           <input type="text" id="envVarNote" class="input" placeholder="What this variable is used for" maxlength="80">
+        </div>
+        <div class="row settings-row" style="padding:4px 0; border:0;">
+          <div>
+            <div class="row-title">Mask value in UI</div>
+            <div class="row-desc">Hide value behind dots until revealed.</div>
+          </div>
+          <label class="switch krix-switch"><input type="checkbox" id="envVarSecret" checked><span class="krix-slider"></span></label>
         </div>
       </div>
 
-      <div class="env-form-footer">
-        <label class="env-mask-check">
-          <input type="checkbox" id="envVarSecret" checked>
-          <span>Mask value in UI</span>
-        </label>
-        <div class="settings-actions-btns">
-          <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
-          <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Add variable</button>
+      <div class="cluster" style="justify-content:flex-end; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-subtle);">
+        <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
+        <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Add variable</button>
+      </div>
+    </div>
+
+    <div class="panel settings-panel">
+      <div class="settings-panel-head" style="margin-bottom:10px;">
+        <div>
+          <h2 class="panel-title">Global variables</h2>
+          <p class="settings-sub">Inherited by every key unless overridden in API Key Settings.</p>
+        </div>
+        <a href="/api" class="btn secondary sm">Per-key</a>
+      </div>
+      ${envRowsHtml}
+    </div>
+  `;
+
+  const shortcutsHtml = `
+    ${pageHead("Keyboard shortcuts", "Quick navigation and search keybindings across Krix.")}
+
+    <div class="panel settings-panel">
+      <h2 class="panel-title settings-section-title">Search &amp; commands</h2>
+      <div class="rows">
+        <div class="row settings-row">
+          <div><div class="row-title">Open command palette</div><div class="row-desc">Jump to any page, tool, or setting.</div></div>
+          <div class="cluster" style="gap:4px;"><kbd class="krix-kbd">Ctrl</kbd><kbd class="krix-kbd">K</kbd></div>
+        </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Quick search</div><div class="row-desc">Focus search from anywhere (when enabled in Interface).</div></div>
+          <kbd class="krix-kbd">/</kbd>
+        </div>
+        <div class="row settings-row">
+          <div><div class="row-title">Close modal or menu</div><div class="row-desc">Dismiss open dialogs, dropdowns, and drawers.</div></div>
+          <kbd class="krix-kbd">Esc</kbd>
         </div>
       </div>
     </div>
 
     <div class="panel settings-panel">
-      <div class="settings-panel-head">
-        <div>
-          <h2 class="panel-title">Global variables</h2>
-          <p class="settings-sub">Automatically available in every sandbox across all keys.</p>
+      <h2 class="panel-title settings-section-title">Command palette</h2>
+      <div class="rows">
+        <div class="row settings-row">
+          <div><div class="row-title">Move selection</div><div class="row-desc">Step up or down through matching results.</div></div>
+          <div class="cluster" style="gap:4px;"><kbd class="krix-kbd">↑</kbd><kbd class="krix-kbd">↓</kbd></div>
         </div>
-        <a href="/api" class="btn secondary sm">Per-key overrides</a>
+        <div class="row settings-row">
+          <div><div class="row-title">Open highlighted item</div><div class="row-desc">Navigate to the selected result.</div></div>
+          <kbd class="krix-kbd">Enter</kbd>
+        </div>
       </div>
-      <div class="env-list" style="margin-top:14px;">
-        ${envRowsHtml}
-      </div>
-    </div>
-
-    <div class="panel settings-panel env-tip-panel">
-      <div class="env-tip-title">Using variables in your sandbox</div>
-      <p class="settings-sub" style="margin-top:4px;">Reference any variable by name in shell commands or code — changes apply on the very next command without reconnecting:</p>
-      <div class="env-code-row mono"><span>$MY_VAR</span><span>process.env.MY_VAR</span><span>os.environ["MY_VAR"]</span></div>
     </div>
   `;
 
@@ -980,6 +981,7 @@ export function renderSettingsPage(params: {
     tools: toolsHtml,
     quota: quotaHtml,
     appearance: appearanceHtml,
+    shortcuts: shortcutsHtml,
   };
 
   const content = `
@@ -1550,6 +1552,24 @@ export function renderSettingsPage(params: {
         .env-row { flex-direction: column; align-items: stretch; gap: 8px; }
         .env-row-actions { justify-content: flex-end; }
       }
+
+      .desc-mobile { display: none; }
+      .desc-desktop { display: inline; }
+      @media (max-width: 640px) {
+        .desc-desktop { display: none; }
+        .desc-mobile { display: inline; }
+      }
+      .settings-nav-tile, .settings-profile-card, .settings-row, .settings-theme-card { -webkit-tap-highlight-color: transparent; }
+      @media (hover: none) {
+        .settings-nav-tile:hover, .settings-profile-card:hover { background: inherit !important; }
+      }
+      .row.settings-row { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between !important; gap: 16px !important; }
+      .row.settings-row > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+      .row.settings-row > .switch, .row.settings-row > .btn, .row.settings-row > .badge, .row.settings-row > .settings-select-wrap, .row.settings-row > .krix-custom-dropdown, .row.settings-row > .cluster, .row.settings-row > kbd { flex-shrink: 0 !important; }
+      .settings-select-wrap { width: auto !important; min-width: 120px; }
+      .settings-gemini-badge { background: var(--bg-surface-2) !important; color: var(--fg-2) !important; border-color: var(--border-subtle) !important; }
+      .krix-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 7px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--fg); background: var(--bg-surface-2); border: 1px solid var(--border-medium); border-bottom-width: 2px; border-radius: 6px; }
+
     </style>
 
     <div class="settings-shell">
@@ -1588,8 +1608,45 @@ export function renderSettingsPage(params: {
       const activeKeyId = ${JSON.stringify(currentKeyId)};
       let currentSettingsCategory = 'All';
       let currentSettingsToolsPage = 1;
+      function getDevicePageSizePresets() {
+        const w = window.innerWidth;
+        if (w <= 640) return { device: 'mobile', def: 10, options: [6, 10, 15, 20] };
+        if (w <= 1024) return { device: 'tablet', def: 18, options: [12, 18, 24, 36] };
+        return { device: 'desktop', def: 24, options: [16, 24, 36, 48] };
+      }
       function getSettingsToolsPageSize() {
-        return window.innerWidth <= 768 ? 10 : 24;
+        const saved = Number(localStorage.getItem('krix-page-size') || 0);
+        const preset = getDevicePageSizePresets();
+        if (saved >= 5 && saved <= 100) return saved;
+        return preset.def;
+      }
+      function syncDevicePageSizeDropdown() {
+        const dd = document.getElementById('prefUiPageSize');
+        if (!dd) return;
+        const preset = getDevicePageSizePresets();
+        const menu = dd.querySelector('.krix-dropdown-menu');
+        const labelEl = dd.querySelector('.krix-dropdown-value');
+        const hiddenInput = dd.querySelector('input[type="hidden"]');
+        const currentVal = Number((hiddenInput && hiddenInput.value) || localStorage.getItem('krix-page-size') || preset.def);
+        const nearest = preset.options.reduce((a, b) => Math.abs(b - currentVal) < Math.abs(a - currentVal) ? b : a, preset.def);
+        if (menu) {
+          menu.innerHTML = preset.options.map((n) => {
+            const sel = n === nearest;
+            return '<button type="button" class="krix-dropdown-option' + (sel ? ' selected' : '') + '" data-value="' + n + '" role="option" aria-selected="' + (sel ? 'true' : 'false') + '" onclick="selectCustomDropdownOption(\'prefUiPageSize\', \'' + n + '\', \'' + n + ' items\')"><span>' + n + ' items</span></button>';
+          }).join('');
+        }
+        if (labelEl) labelEl.textContent = nearest + ' items';
+        if (hiddenInput) hiddenInput.value = String(nearest);
+      }
+      function togglePlainFieldEdit(inputId) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        input.readOnly = false;
+        input.removeAttribute('readonly');
+        input.tabIndex = 0;
+        input.dataset.editing = 'true';
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
       }
 
       const LOCK_SVG = '${renderSvg("lock", 15)}';
@@ -1719,7 +1776,7 @@ export function renderSettingsPage(params: {
         inp.type = inp.type === 'password' ? 'text' : 'password';
       }
       function toggleEnvRowReveal(btn) {
-        const row = btn.closest('.env-row');
+        const row = btn.closest('[data-env-name]');
         const valEl = row?.querySelector('.env-var-val');
         if (!valEl) return;
         const shown = valEl.dataset.revealed === 'true';
@@ -1727,7 +1784,7 @@ export function renderSettingsPage(params: {
         valEl.dataset.revealed = shown ? 'false' : 'true';
       }
       async function copyEnvRowValue(btn) {
-        const row = btn.closest('.env-row');
+        const row = btn.closest('[data-env-name]');
         const valEl = row?.querySelector('.env-var-val');
         const secret = valEl?.dataset.secret || '';
         try {
@@ -1836,7 +1893,6 @@ export function renderSettingsPage(params: {
         }
       }
       function cancelAccountProfile() { revertDirtyForm('accountProfile'); }
-      }
 
       async function updateSecurityToggle(field, value) {
         try {
@@ -1877,7 +1933,13 @@ export function renderSettingsPage(params: {
           setBtnBusy('saveGithubHostBtn', false, 'Saving...', 'Save changes');
         }
       }
-      function cancelGithubHostSettings() { revertDirtyForm('githubHost'); }
+      function cancelGithubHostSettings() {
+        revertDirtyForm('githubHost');
+        ['secGithubAlias', 'secGithubHost'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) { el.readOnly = true; el.tabIndex = -1; el.dataset.editing = 'false'; }
+        });
+      }
 
       async function postUserPreference(patch, toastMsg) {
         try {
@@ -2166,6 +2228,8 @@ export function renderSettingsPage(params: {
       registerDirtyForm('githubHost', 'githubHostActions', ['secGithubAlias', 'secGithubHost']);
       registerDirtyForm('workspaceGit', 'workspaceGitActions', ['wsGitAuthorName', 'wsGitAuthorEmail', 'wsDefaultGitBranch']);
       syncThemeCards();
+      syncDevicePageSizeDropdown();
+      window.addEventListener('resize', () => { syncDevicePageSizeDropdown(); if (document.getElementById('settingsToolsGrid')) applyToolFilters(); });
       if (document.getElementById('settingsToolsGrid')) {
         applyToolFilters();
       }
@@ -2185,6 +2249,7 @@ export function renderSettingsPage(params: {
     tools: "Settings · Tool permissions",
     quota: "Settings · Resource quota",
     appearance: "Settings · Appearance & alerts",
+    shortcuts: "Settings · Keyboard shortcuts",
   };
 
   return renderPageShell({

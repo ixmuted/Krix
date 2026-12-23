@@ -2423,11 +2423,24 @@ export class StatsTracker {
             for (const [d, cnt] of Object.entries(k.daily || {})) {
               if (Number(cnt || 0) > 0 && (!earliest || d < earliest)) earliest = d;
             }
+            for (const [mKey, cnt] of Object.entries((k as any).monthly || {})) {
+              const mStart = `${mKey}-01`;
+              if (Number(cnt || 0) > 0 && (!earliest || mStart < earliest)) earliest = mStart;
+            }
           }
         } else {
           for (const [d, m] of Object.entries(this.globalDaily)) {
             if (Number(m?.requests || 0) > 0 && (!earliest || d < earliest)) earliest = d;
           }
+          for (const [mKey, m] of Object.entries((this as any).globalMonthly || {})) {
+            const mStart = `${mKey}-01`;
+            if (Number((m as any)?.requests || 0) > 0 && (!earliest || mStart < earliest)) earliest = mStart;
+          }
+        }
+        if (availableYears.length > 0) {
+          const minYear = Math.min(...availableYears);
+          const minYearStart = `${minYear}-01-01`;
+          if (!earliest || minYearStart < earliest) earliest = minYearStart;
         }
         return earliest;
       })(),
@@ -2519,6 +2532,19 @@ export class StatsTracker {
       dayOfWeekCounts: this.dayOfWeekCounts,
       updatedAt: new Date(),
     };
+  }
+
+  public getTodayRequestCount(allowedKeyIds?: Set<string>): number {
+    const today = new Date().toISOString().slice(0, 10);
+    if (allowedKeyIds !== undefined) {
+      let total = 0;
+      for (const k of this.keys.values()) {
+        if (!allowedKeyIds.has(k.keyId)) continue;
+        total += Number(k.daily?.[today] || 0);
+      }
+      return total;
+    }
+    return Number(this.globalDaily?.[today]?.requests || 0);
   }
 
   public async loadHistoricalChunk(

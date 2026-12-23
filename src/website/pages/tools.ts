@@ -204,7 +204,12 @@ export function renderToolsPage(params: {
       let currentCategory = 'All';
       let currentToolsPage = 1;
       function getToolsPageSize() {
-        return window.innerWidth <= 768 ? 10 : 24;
+        const saved = Number(localStorage.getItem('krix-page-size') || 0);
+        if (saved >= 5 && saved <= 100) return saved;
+        const w = window.innerWidth;
+        if (w <= 640) return 10;
+        if (w <= 1024) return 18;
+        return 24;
       }
       const activeToolsKeyId = ${JSON.stringify(params.selectedKeyId || params.summary?.selectedKeyId || "")};
 

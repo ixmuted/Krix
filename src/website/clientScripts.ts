@@ -510,15 +510,21 @@ export function getClientScripts(): string {
         return;
       }
       var perm = Notification.permission;
+      var setBtnText = function(label) {
+        if (!toggleBtn) return;
+        var span = toggleBtn.querySelector('span');
+        if (span) span.textContent = label;
+        else toggleBtn.textContent = label;
+      };
       if (perm === 'denied') {
-        if (badge) badge.textContent = 'Blocked in browser';
-        if (toggleBtn) { toggleBtn.disabled = true; toggleBtn.textContent = 'Blocked'; }
+        if (badge) { badge.textContent = 'Blocked'; badge.className = 'badge'; }
+        if (toggleBtn) { toggleBtn.disabled = true; toggleBtn.className = 'btn'; setBtnText('Blocked'); }
       } else if (isEnabled()) {
-        if (badge) badge.textContent = 'Enabled';
-        if (toggleBtn) { toggleBtn.disabled = false; toggleBtn.textContent = 'Disable'; }
+        if (badge) { badge.textContent = 'Enabled'; badge.className = 'badge success'; }
+        if (toggleBtn) { toggleBtn.disabled = false; toggleBtn.className = 'btn secondary'; setBtnText('Disable'); }
       } else {
-        if (badge) badge.textContent = 'Off';
-        if (toggleBtn) { toggleBtn.disabled = false; toggleBtn.textContent = 'Enable notifications'; }
+        if (badge) { badge.textContent = 'Off'; badge.className = 'badge'; }
+        if (toggleBtn) { toggleBtn.disabled = false; toggleBtn.className = 'btn'; setBtnText('Enable'); }
       }
     }
     function enable() {

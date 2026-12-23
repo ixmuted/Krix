@@ -50,6 +50,7 @@ import {
 import { registerGitHubTools } from "./githubTools.js";
 import {
   registerKrixResources,
+  registerKrixUiResources,
   registerKrixPrompts,
   registerToolDiscovery,
   parseMcpRequestPolicy,
@@ -846,6 +847,18 @@ function createMasterServer(
   const userPrefs = keySettings?.preferences || {};
   if (userPrefs.enableMcpResources !== false) {
     registerKrixResources(server, octokit, sessionId, reqPolicy);
+    registerKrixUiResources(server, sessionId, () => {
+      const envList = getResolvedSandboxEnvVars(
+        keySettings?.keyId || "primary-key",
+        keySettings?.email || "",
+      );
+      return {
+        repo: keySettings?.githubHost || "github.com",
+        branch: keySettings?.defaultGitBranch || "main",
+        envCount: envList.length,
+        sandboxActive: true,
+      };
+    });
   }
   if (userPrefs.enableMcpPrompts !== false) {
     registerKrixPrompts(server);
@@ -2681,6 +2694,7 @@ app.get("/api/settings", async (req, res) => {
       isOwner: isOwnerEmail(owner.email),
       owner,
       key: keyForPage,
+      dailyRequestsToday: statsTracker.getTodayRequestCount(allowedSettingsKeys),
       toolsCatalog: summary.toolsCatalog,
       keySettings,
       globalKeySettings: (() => {
@@ -3563,6 +3577,7 @@ const VALID_SETTINGS_SECTIONS = new Set([
   "tools",
   "quota",
   "appearance",
+  "shortcuts",
 ]);
 app.get(["/settings", "/settings/:section"], async (req, res) => {
   const rawSection = String(req.params.section || "hub").toLowerCase();

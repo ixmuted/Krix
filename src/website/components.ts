@@ -188,6 +188,7 @@ export function renderCommandPaletteModal(): string {
     { name: "Settings · Tool Permissions", path: "/settings/tools", icon: "sliders", keywords: "enable disable opt in github actions gists reset defaults" },
     { name: "Settings · Resource Quota", path: "/settings/quota", icon: "cpu", keywords: "storage limit buffer pids role tier" },
     { name: "Settings · Appearance & Alerts", path: "/settings/appearance", icon: "sun", keywords: "theme dark light system browser notifications alerts" },
+        { title: "Settings · Keyboard Shortcuts", url: "/settings/shortcuts", icon: "settings-shortcuts" },
     { name: "Help", path: "/help", icon: "help-circle", keywords: "docs guide faq troubleshooting" },
   ];
 
