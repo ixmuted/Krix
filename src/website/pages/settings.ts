@@ -2420,6 +2420,7 @@ export function renderSettingsPage(params: {
     title: titles[section] || "Settings",
     activeTab: "settings",
     owner: params.owner,
+    footer: true,
     content,
   });
 }
