@@ -497,7 +497,7 @@ export function renderUploadPage(nonce: string = "", info?: any): string {
             return;
           }
 
-          setRowAction(job.row, 'Cancel', function () { cancelJob(job); });
+          setRowAction(job.row, 'Cancel', function () { openConfirmModal('Cancel upload?', 'Stop uploading "' + job.file.name + '"? Any partial progress will be discarded.', 'Cancel upload', function () { cancelJob(job); }); });
           setRow(job.row, '', fmt(file.size) + ' · starting...', 1);
           try {
             await ensureToken(false);
