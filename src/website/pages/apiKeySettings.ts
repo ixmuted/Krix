@@ -1732,10 +1732,30 @@ export function renderApiKeySettingsPage(params: {
         }
       });
 
-      function toggleKsEnvInputMask() {
+      let isEditingKsEnv = false;
+      function syncKsEnvDirty() {
+        const name = (document.getElementById('ksEnvName')?.value || '').trim();
+        const value = document.getElementById('ksEnvValue')?.value || '';
+        const note = (document.getElementById('ksEnvNote')?.value || '').trim();
+        const dirty = isEditingKsEnv || Boolean(name || value || note);
+        const bar = document.getElementById('ksEnvActionsBar');
+        if (bar) {
+          bar.hidden = !dirty;
+          bar.setAttribute('aria-hidden', String(!dirty));
+        }
+      }
+      function toggleKsEnvInputMask(btn) {
         const inp = document.getElementById('ksEnvValue');
         if (!inp) return;
-        inp.type = inp.type === 'password' ? 'text' : 'password';
+        const showing = inp.type === 'password';
+        inp.type = showing ? 'text' : 'password';
+        const target = btn || document.getElementById('ksEnvMaskBtn');
+        if (target) {
+          target.innerHTML = showing ? EYE_OFF_SVG : EYE_SVG;
+          target.setAttribute('aria-pressed', String(showing));
+          target.title = showing ? 'Hide value' : 'Show value';
+          target.setAttribute('aria-label', showing ? 'Hide value' : 'Show value');
+        }
       }
       function toggleKsEnvReveal(btn) {
         const row = btn.closest('[data-env-name]');
@@ -1744,6 +1764,8 @@ export function renderApiKeySettingsPage(params: {
         const shown = valEl.dataset.revealed === 'true';
         valEl.textContent = shown ? (valEl.dataset.masked || '') : (valEl.dataset.secret || '');
         valEl.dataset.revealed = shown ? 'false' : 'true';
+        const iconWrap = btn.querySelector('.env-reveal-icon');
+        if (iconWrap) iconWrap.innerHTML = shown ? EYE_SVG : EYE_OFF_SVG;
         const lbl = btn.querySelector('.env-reveal-label');
         if (lbl) lbl.textContent = shown ? 'Show value' : 'Hide value';
         closeAllKsEnvKebabs();
@@ -1765,18 +1787,24 @@ export function renderApiKeySettingsPage(params: {
         const nameEl = document.getElementById('ksEnvName');
         const valEl = document.getElementById('ksEnvValue');
         const noteEl = document.getElementById('ksEnvNote');
-        const secEl = document.getElementById('ksEnvSecret');
         const titleEl = document.getElementById('ksEnvFormTitle');
         const saveBtn = document.getElementById('ksSaveEnvBtn');
-        const cancelBtn = document.getElementById('ksCancelEnvBtn');
+        const maskBtn = document.getElementById('ksEnvMaskBtn');
         if (!nameEl || !valEl) return;
+        isEditingKsEnv = true;
         nameEl.value = btn.dataset.name || '';
         valEl.value = btn.dataset.value || '';
+        valEl.type = 'password';
+        if (maskBtn) {
+          maskBtn.innerHTML = EYE_SVG;
+          maskBtn.setAttribute('aria-pressed', 'false');
+          maskBtn.title = 'Show value';
+          maskBtn.setAttribute('aria-label', 'Show value');
+        }
         if (noteEl) noteEl.value = btn.dataset.note || '';
-        if (secEl) secEl.checked = btn.dataset.secret !== 'false';
         if (titleEl) titleEl.textContent = 'Edit variable';
         if (saveBtn) saveBtn.textContent = 'Save changes';
-        if (cancelBtn) cancelBtn.hidden = false;
+        syncKsEnvDirty();
         const panel = document.getElementById('ksEnvEditorPanel');
         if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
         valEl.focus();
@@ -1785,23 +1813,28 @@ export function renderApiKeySettingsPage(params: {
         const nameEl = document.getElementById('ksEnvName');
         const valEl = document.getElementById('ksEnvValue');
         const noteEl = document.getElementById('ksEnvNote');
-        const secEl = document.getElementById('ksEnvSecret');
         const titleEl = document.getElementById('ksEnvFormTitle');
         const saveBtn = document.getElementById('ksSaveEnvBtn');
-        const cancelBtn = document.getElementById('ksCancelEnvBtn');
+        const maskBtn = document.getElementById('ksEnvMaskBtn');
+        isEditingKsEnv = false;
         if (nameEl) nameEl.value = '';
         if (valEl) { valEl.value = ''; valEl.type = 'password'; }
         if (noteEl) noteEl.value = '';
-        if (secEl) secEl.checked = true;
-        if (titleEl) titleEl.textContent = 'Add variable';
+        if (maskBtn) {
+          maskBtn.innerHTML = EYE_SVG;
+          maskBtn.setAttribute('aria-pressed', 'false');
+          maskBtn.title = 'Show value';
+          maskBtn.setAttribute('aria-label', 'Show value');
+        }
+        if (titleEl) titleEl.textContent = isWorkspaceKey ? 'Add global variable' : 'Add key variable';
         if (saveBtn) saveBtn.textContent = 'Save variable';
-        if (cancelBtn) cancelBtn.hidden = true;
+        syncKsEnvDirty();
       }
       async function saveKeyEnvVar() {
         const name = (document.getElementById('ksEnvName')?.value || '').trim();
         const value = document.getElementById('ksEnvValue')?.value ?? '';
         const note = (document.getElementById('ksEnvNote')?.value || '').trim();
-        const secret = Boolean(document.getElementById('ksEnvSecret')?.checked);
+        const secret = true;
         if (!name) {
           if (window.showToast) window.showToast('Enter a variable name', 'error');
           return;
