@@ -321,11 +321,11 @@ export function renderSettingsPage(params: {
     <div class="panel settings-panel danger">
       <h2 class="panel-title settings-danger-title">Danger zone</h2>
       <div class="rows">
-        <div class="row settings-row">
+        <div class="row settings-row action-row">
           <div><div class="row-title">Sign out</div><div class="row-desc">End this browser session.</div></div>
           <button type="button" class="btn danger danger-zone-btn" onclick="window.openSignOutModal ? window.openSignOutModal() : (window.location.href='/auth/logout')">${renderSvg("log-out", 15)}<span>Sign out</span></button>
         </div>
-        <div class="row settings-row">
+        <div class="row settings-row action-row">
           <div><div class="row-title danger">Delete account</div><div class="row-desc">Scheduled for removal after a 30-day grace period.</div></div>
           <button type="button" class="btn danger danger-zone-btn" onclick="openDeleteAccountModal()">${renderSvg("trash", 15)}<span>Delete account</span></button>
         </div>
@@ -408,7 +408,7 @@ export function renderSettingsPage(params: {
 
     <div class="panel settings-panel">
       <div class="rows">
-        <div class="row settings-row">
+        <div class="row settings-row action-row">
           <div>
             <div class="row-title">Lock global tool changes <span id="globalLockBadge" class="badge${globalLocked ? " success" : ""}" style="margin-left:6px;">${globalLocked ? "Locked" : "Unlocked"}</span></div>
             <div class="row-desc">Prevent global changes from affecting existing API keys.</div>
@@ -725,7 +725,7 @@ export function renderSettingsPage(params: {
 
     <div class="panel settings-panel danger">
       <div class="rows">
-        <div class="row settings-row">
+        <div class="row settings-row action-row">
           <div><div class="row-title">Reset Tool Permissions</div><div class="row-desc">Reset all tool access overrides back to default permissions.</div></div>
           <button type="button" class="btn danger danger-zone-btn" onclick="resetToolDefaults()">${renderSvg("refresh", 15)}<span>Reset tools</span></button>
         </div>
@@ -832,7 +832,7 @@ export function renderSettingsPage(params: {
     <div class="panel settings-panel">
       <h2 class="panel-title settings-section-title">Notifications</h2>
       <div class="rows">
-        <div class="row settings-row">
+        <div class="row settings-row action-row">
           <div>
             <div class="row-title">Browser alerts <span id="browserNotifBadge" class="badge" style="margin-left:6px;">Off</span></div>
             <div class="row-desc">Alerts for sign-ins, keys, and account changes.</div>
@@ -849,7 +849,7 @@ export function renderSettingsPage(params: {
   // ---------------------------------------------------------------------------
 
   const envRowsHtml = globalEnvVars.length > 0
-    ? `<div class="rows">${globalEnvVars.map((v) => {
+    ? `<div class="rows env-rows-list">${globalEnvVars.map((v) => {
         const masked = maskEnvVal(v.value, v.secret !== false);
         const safeName = escapeHtml(v.name);
         const safeVal = escapeHtml(v.value);
@@ -857,18 +857,19 @@ export function renderSettingsPage(params: {
         return `
         <div class="row settings-row env-item-row" data-env-name="${safeName}">
           <div class="env-item-main">
-            <div class="env-item-head">
-              <span class="row-title mono">${safeName}</span>
-              ${v.secret !== false ? `<span class="env-type-tag">Secret</span>` : `<span class="env-type-tag">Plain</span>`}
-            </div>
+            <div class="row-title mono">${safeName}</div>
             <div class="row-desc mono env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
             ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
           </div>
-          <div class="env-item-actions">
-            <button type="button" class="btn ghost icon" onclick="toggleEnvRowReveal(this)" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
-            <button type="button" class="btn ghost icon" onclick="copyEnvRowValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 15)}</button>
-            <button type="button" class="btn ghost icon" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 15)}</button>
-            <button type="button" class="btn ghost icon" data-name="${safeName}" onclick="deleteGlobalEnvVar(this.dataset.name)" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
+          <div class="env-kebab-wrap">
+            <button type="button" class="krix-kebab-trigger" onclick="toggleEnvKebab(this, event)" aria-haspopup="menu" aria-expanded="false" aria-label="Variable actions">${renderSvg("more-vertical", 16)}</button>
+            <div class="env-kebab-menu" role="menu" hidden>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleEnvRowReveal(this)">${renderSvg("eye", 15)}<span class="env-reveal-label">Show value</span></button>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="copyEnvRowValue(this)">${renderSvg("copy", 15)}<span>Copy value</span></button>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="editGlobalEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}">${renderSvg("edit", 15)}<span>Edit</span></button>
+              <div class="krix-dropdown-divider"></div>
+              <button type="button" class="krix-dropdown-item danger" role="menuitem" data-name="${safeName}" onclick="openDeleteEnvModal(this.dataset.name)">${renderSvg("trash", 15)}<span>Delete</span></button>
+            </div>
           </div>
         </div>`;
       }).join("")}</div>`
@@ -877,7 +878,7 @@ export function renderSettingsPage(params: {
   const envHtml = `
     ${pageHead("Environment variables", "Encrypted variables injected into every sandbox shell.", "statusEnv")}
 
-    <div class="panel settings-panel">
+    <div class="panel settings-panel" id="envEditorPanel">
       <div class="settings-panel-head" style="margin-bottom:16px;">
         <div>
           <h2 class="panel-title" id="envFormTitle">Add variable</h2>
@@ -889,7 +890,7 @@ export function renderSettingsPage(params: {
       <div class="env-editor-grid">
         <div class="field">
           <label for="envVarName">Key</label>
-          <input type="text" id="envVarName" class="input mono" placeholder="OPENAI_API_KEY" maxlength="64" autocomplete="off" spellcheck="false">
+          <input type="text" id="envVarName" class="input mono" placeholder="Enter Your Environment Variable" maxlength="64" autocomplete="off" spellcheck="false">
         </div>
         <div class="field">
           <label for="envVarValue">Value</label>
@@ -909,14 +910,14 @@ export function renderSettingsPage(params: {
           <span class="switch krix-switch"><input type="checkbox" id="envVarSecret" checked><span class="krix-slider"></span></span>
           <span>Mask value</span>
         </label>
-        <div class="cluster" style="gap:8px;">
+        <div class="env-editor-btns">
           <button type="button" id="cancelEnvEditBtn" class="btn secondary" onclick="cancelGlobalEnvEdit()" hidden>Cancel</button>
           <button type="button" id="saveEnvVarBtn" class="btn primary" onclick="saveGlobalEnvVar()">Save variable</button>
         </div>
       </div>
     </div>
 
-    <div class="panel settings-panel">
+    <div class="panel settings-panel" style="overflow:visible;">
       <div class="settings-panel-head" style="margin-bottom:12px;">
         <div>
           <h2 class="panel-title">Configured variables</h2>
@@ -924,6 +925,17 @@ export function renderSettingsPage(params: {
         </div>
       </div>
       ${envRowsHtml}
+    </div>
+
+    <div id="deleteEnvModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="deleteEnvTitle" onclick="if(event.target===this) closeDeleteEnvModal()">
+      <div class="modal-card">
+        <h3 class="modal-title" id="deleteEnvTitle">Delete environment variable?</h3>
+        <p class="modal-text">Remove <strong id="deleteEnvNameLabel" class="mono"></strong> from global sandbox variables? Any scripts relying on it will stop receiving this value.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closeDeleteEnvModal()">Cancel</button>
+          <button type="button" id="confirmDeleteEnvBtn" class="btn danger" onclick="confirmDeleteGlobalEnvVar()">Delete variable</button>
+        </div>
+      </div>
     </div>
   `;
 
@@ -1047,10 +1059,27 @@ export function renderSettingsPage(params: {
       .env-type-tag { font-size: 11px; color: var(--fg-3); background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); padding: 1px 7px; }
       .env-var-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
       .env-item-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      .env-rows-list, .env-item-row { overflow: visible !important; }
+      .env-editor-btns { display: flex; align-items: center; gap: 8px; }
+      .env-kebab-wrap { position: relative; flex-shrink: 0; }
+      .env-kebab-menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        min-width: 176px;
+        padding: 4px;
+        border-radius: var(--radius-lg);
+        background: var(--bg-surface-1);
+        border: 1px solid var(--border-medium);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+        z-index: 50;
+      }
+      .env-kebab-menu[hidden] { display: none !important; }
       @media (max-width: 640px) {
         .env-editor-grid { grid-template-columns: 1fr; }
         .env-editor-footer { flex-direction: column; align-items: stretch; }
-        .env-editor-footer .cluster { justify-content: flex-end; }
+        .env-editor-btns { width: 100%; justify-content: flex-end; }
+        .env-editor-btns .btn { flex: 1; justify-content: center; }
       }
       .settings-field-label { display: inline-flex; align-items: center; gap: 7px; }
       .tabular { font-variant-numeric: tabular-nums; }
@@ -1574,7 +1603,21 @@ export function renderSettingsPage(params: {
       }
       .row.settings-row { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between !important; gap: 16px !important; }
       .row.settings-row > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
-      .row.settings-row > .switch, .row.settings-row > .btn, .row.settings-row > .badge, .row.settings-row > .settings-select-wrap, .row.settings-row > .krix-custom-dropdown, .row.settings-row > .cluster, .row.settings-row > kbd { flex-shrink: 0 !important; }
+      .row.settings-row > .switch, .row.settings-row > .btn, .row.settings-row > .badge, .row.settings-row > .settings-select-wrap, .row.settings-row > .krix-custom-dropdown, .row.settings-row > .cluster, .row.settings-row > kbd, .row.settings-row > .env-kebab-wrap { flex-shrink: 0 !important; }
+      @media (max-width: 640px) {
+        .row.settings-row.action-row,
+        .row.settings-row:has(.danger-zone-btn, .friendly-zone-btn, .krix-custom-dropdown) {
+          flex-direction: column !important;
+          align-items: stretch !important;
+          gap: 12px !important;
+        }
+        .row.settings-row.action-row > .btn,
+        .row.settings-row:has(.danger-zone-btn, .friendly-zone-btn) > .btn,
+        .row.settings-row:has(.krix-custom-dropdown) > .krix-custom-dropdown {
+          width: 100% !important;
+          min-width: 0 !important;
+        }
+      }
       .settings-select-wrap { width: auto !important; min-width: 120px; }
       .settings-gemini-badge { background: var(--bg-surface-2) !important; color: var(--fg-2) !important; border-color: var(--border-subtle) !important; }
       .krix-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 7px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--fg); background: var(--bg-surface-2); border: 1px solid var(--border-medium); border-bottom-width: 2px; border-radius: 6px; }
@@ -1779,6 +1822,26 @@ export function renderSettingsPage(params: {
       });
 
 
+      let pendingDeleteEnvName = '';
+
+      function closeAllEnvKebabs() {
+        document.querySelectorAll('.env-kebab-menu').forEach(m => { m.hidden = true; });
+        document.querySelectorAll('.env-kebab-wrap .krix-kebab-trigger').forEach(b => b.setAttribute('aria-expanded', 'false'));
+      }
+      function toggleEnvKebab(trigger, ev) {
+        if (ev) ev.stopPropagation();
+        const wrap = trigger.closest('.env-kebab-wrap');
+        const menu = wrap?.querySelector('.env-kebab-menu');
+        if (!menu) return;
+        const willOpen = menu.hidden;
+        closeAllEnvKebabs();
+        menu.hidden = !willOpen;
+        trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      }
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.env-kebab-wrap')) closeAllEnvKebabs();
+      });
+
       function toggleEnvInputMask() {
         const inp = document.getElementById('envVarValue');
         if (!inp) return;
@@ -1791,11 +1854,15 @@ export function renderSettingsPage(params: {
         const shown = valEl.dataset.revealed === 'true';
         valEl.textContent = shown ? (valEl.dataset.masked || '') : (valEl.dataset.secret || '');
         valEl.dataset.revealed = shown ? 'false' : 'true';
+        const lbl = btn.querySelector('.env-reveal-label');
+        if (lbl) lbl.textContent = shown ? 'Show value' : 'Hide value';
+        closeAllEnvKebabs();
       }
       async function copyEnvRowValue(btn) {
         const row = btn.closest('[data-env-name]');
         const valEl = row?.querySelector('.env-var-val');
         const secret = valEl?.dataset.secret || '';
+        closeAllEnvKebabs();
         try {
           await navigator.clipboard.writeText(secret);
           if (window.showToast) window.showToast('Value copied', 'success');
@@ -1804,6 +1871,7 @@ export function renderSettingsPage(params: {
         }
       }
       function editGlobalEnvVar(btn) {
+        closeAllEnvKebabs();
         const nameEl = document.getElementById('envVarName');
         const valEl = document.getElementById('envVarValue');
         const noteEl = document.getElementById('envVarNote');
@@ -1816,10 +1884,11 @@ export function renderSettingsPage(params: {
         valEl.value = btn.dataset.value || '';
         if (noteEl) noteEl.value = btn.dataset.note || '';
         if (secEl) secEl.checked = btn.dataset.secret !== 'false';
-        if (titleEl) titleEl.textContent = 'Edit global variable';
-        if (saveBtn) saveBtn.textContent = 'Save variable';
+        if (titleEl) titleEl.textContent = 'Edit variable';
+        if (saveBtn) saveBtn.textContent = 'Save changes';
         if (cancelBtn) cancelBtn.hidden = false;
-        nameEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const panel = document.getElementById('envEditorPanel');
+        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
         valEl.focus();
       }
       function cancelGlobalEnvEdit() {
@@ -1834,7 +1903,7 @@ export function renderSettingsPage(params: {
         if (valEl) { valEl.value = ''; valEl.type = 'password'; }
         if (noteEl) noteEl.value = '';
         if (secEl) secEl.checked = true;
-        if (titleEl) titleEl.textContent = 'Add global variable';
+        if (titleEl) titleEl.textContent = 'Add variable';
         if (saveBtn) saveBtn.textContent = 'Save variable';
         if (cancelBtn) cancelBtn.hidden = true;
       }
@@ -1864,7 +1933,27 @@ export function renderSettingsPage(params: {
           setBtnBusy('saveEnvVarBtn', false, 'Saving...', 'Save variable');
         }
       }
-      async function deleteGlobalEnvVar(name) {
+      function openDeleteEnvModal(name) {
+        closeAllEnvKebabs();
+        pendingDeleteEnvName = name || '';
+        const lbl = document.getElementById('deleteEnvNameLabel');
+        if (lbl) lbl.textContent = pendingDeleteEnvName;
+        const m = document.getElementById('deleteEnvModal');
+        if (m) {
+          if (m.parentNode !== document.body) document.body.appendChild(m);
+          m.hidden = false;
+          m.style.display = 'flex';
+        }
+      }
+      function closeDeleteEnvModal() {
+        pendingDeleteEnvName = '';
+        const m = document.getElementById('deleteEnvModal');
+        if (m) { m.hidden = true; m.style.display = 'none'; }
+      }
+      async function confirmDeleteGlobalEnvVar() {
+        if (!pendingDeleteEnvName) return;
+        const name = pendingDeleteEnvName;
+        setBtnBusy('confirmDeleteEnvBtn', true, 'Deleting...', 'Delete variable');
         try {
           const res = await fetch('/settings/api/env-vars', {
             method: 'DELETE',
@@ -1873,9 +1962,12 @@ export function renderSettingsPage(params: {
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Failed to delete variable');
+          closeDeleteEnvModal();
+          flashSavedChip();
           if (window.showToast) window.showToast('Deleted ' + name, 'success');
           setTimeout(() => window.location.reload(), 200);
         } catch (err) {
+          setBtnBusy('confirmDeleteEnvBtn', false, 'Deleting...', 'Delete variable');
           if (window.showToast) window.showToast(err.message, 'error');
         }
       }
@@ -2231,6 +2323,8 @@ export function renderSettingsPage(params: {
         if (e.key === 'Escape') {
           closeResetToolsModal();
           closeDeleteAccountModal();
+          closeDeleteEnvModal();
+          closeAllEnvKebabs();
         }
       });
 

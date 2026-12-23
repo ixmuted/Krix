@@ -495,7 +495,7 @@ export function renderApiKeySettingsPage(params: {
     <section class="panel ks-panel">
       <h2 class="panel-title ks-section-title">Access &amp; controls</h2>
       <div class="rows">
-        <div class="row ks-row">
+        <div class="row ks-row action-row">
           <div class="grow">
             <div class="row-title">Key status</div>
             <div class="row-desc">${rawKeyId === "primary-key" ? "The primary key is always active." : "Pause or resume this key without revoking it."}</div>
@@ -504,7 +504,7 @@ export function renderApiKeySettingsPage(params: {
         </div>
         ${
           showGlobalMode
-            ? `<div class="row ks-row">
+            ? `<div class="row ks-row action-row">
           <div class="grow">
             <div class="row-title">Inherit global tool changes${globalLocked && globalMode === "follow" ? ` <span id="globalModeWorkspaceBadge" class="badge" style="margin-left:6px;">Locked by workspace</span>` : ""}</div>
             <div class="row-desc">When off, global tool changes won't affect this key.</div>
@@ -513,7 +513,7 @@ export function renderApiKeySettingsPage(params: {
         </div>`
             : ""
         }
-        <div class="row ks-row">
+        <div class="row ks-row action-row">
           <div class="grow">
             <div class="row-title">Rename ${key.type === "oauth" ? "app" : "API key"}</div>
             <div class="row-desc">Update the display name (4–16 characters).</div>
@@ -526,14 +526,14 @@ export function renderApiKeySettingsPage(params: {
     <section class="panel ks-panel danger">
       <h2 class="panel-title ks-danger-title">Danger zone</h2>
       <div class="rows">
-        <div class="row ks-row">
+        <div class="row ks-row action-row">
           <div class="grow">
             <div class="row-title">Reset tool permissions</div>
             <div class="row-desc">Clear per-key overrides and follow workspace defaults again.</div>
           </div>
           <button type="button" class="btn danger danger-zone-btn" onclick="resetKeyToolOverrides()">${renderSvg("refresh", 15)}<span>Reset defaults</span></button>
         </div>
-        <div class="row ks-row">
+        <div class="row ks-row action-row">
           <div class="grow">
             <div class="row-title danger">Delete ${key.type === "oauth" ? "OAuth access" : "API key"}</div>
             <div class="row-desc">${rawKeyId === "primary-key" ? "The primary key cannot be deleted." : "Permanently revoke access. Connected clients disconnect immediately."}</div>
@@ -550,7 +550,7 @@ export function renderApiKeySettingsPage(params: {
   // ---------------------------------------------------------------------------
 
   const keyEnvRowsHtml = keyEnvVars.length > 0
-    ? `<div class="rows">${keyEnvVars.map((v) => {
+    ? `<div class="rows env-rows-list">${keyEnvVars.map((v) => {
         const masked = maskEnvVal(v.value, v.secret !== false);
         const safeName = escapeHtml(v.name);
         const safeVal = escapeHtml(v.value);
@@ -558,18 +558,19 @@ export function renderApiKeySettingsPage(params: {
         return `
         <div class="row ks-row env-item-row" data-env-name="${safeName}">
           <div class="env-item-main">
-            <div class="env-item-head">
-              <span class="row-title mono">${safeName}</span>
-              ${v.secret !== false ? `<span class="env-type-tag">Secret</span>` : `<span class="env-type-tag">Plain</span>`}
-            </div>
+            <div class="row-title mono">${safeName}</div>
             <div class="row-desc mono ks-env-val env-var-val" data-revealed="false" data-secret="${safeVal}" data-masked="${escapeHtml(masked)}">${escapeHtml(masked)}</div>
             ${safeNote ? `<div class="list-meta" style="margin-top:2px;">${safeNote}</div>` : ""}
           </div>
-          <div class="env-item-actions">
-            <button type="button" class="btn ghost icon" onclick="toggleKsEnvReveal(this)" title="Show or hide value" aria-label="Show or hide value">${renderSvg("eye", 15)}</button>
-            <button type="button" class="btn ghost icon" onclick="copyKsEnvValue(this)" title="Copy value" aria-label="Copy value">${renderSvg("copy", 15)}</button>
-            <button type="button" class="btn ghost icon" onclick="editKeyEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}" title="Edit variable" aria-label="Edit variable">${renderSvg("edit", 15)}</button>
-            <button type="button" class="btn ghost icon" data-name="${safeName}" onclick="deleteKeyEnvVar(this.dataset.name)" title="Delete variable" aria-label="Delete variable">${renderSvg("trash", 15)}</button>
+          <div class="env-kebab-wrap">
+            <button type="button" class="krix-kebab-trigger" onclick="toggleKsEnvKebab(this, event)" aria-haspopup="menu" aria-expanded="false" aria-label="Variable actions">${renderSvg("more-vertical", 16)}</button>
+            <div class="env-kebab-menu" role="menu" hidden>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="toggleKsEnvReveal(this)">${renderSvg("eye", 15)}<span class="env-reveal-label">Show value</span></button>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="copyKsEnvValue(this)">${renderSvg("copy", 15)}<span>Copy value</span></button>
+              <button type="button" class="krix-dropdown-item" role="menuitem" onclick="editKeyEnvVar(this)" data-name="${safeName}" data-value="${safeVal}" data-note="${safeNote}" data-secret="${v.secret !== false ? "true" : "false"}">${renderSvg("edit", 15)}<span>Edit</span></button>
+              <div class="krix-dropdown-divider"></div>
+              <button type="button" class="krix-dropdown-item danger" role="menuitem" data-name="${safeName}" onclick="openKsDeleteEnvModal(this.dataset.name)">${renderSvg("trash", 15)}<span>Delete</span></button>
+            </div>
           </div>
         </div>`;
       }).join("")}</div>`
@@ -583,10 +584,7 @@ export function renderApiKeySettingsPage(params: {
             return `
             <div class="row ks-row"${overridden ? ' style="opacity:0.65;"' : ""}>
               <div class="env-item-main">
-                <div class="env-item-head">
-                  <span class="row-title mono">${escapeHtml(v.name)}</span>
-                  <span class="env-type-tag">Global</span>
-                </div>
+                <div class="row-title mono">${escapeHtml(v.name)}</div>
                 <div class="row-desc mono env-var-val">${escapeHtml(masked)}</div>
                 ${v.note ? `<div class="list-meta" style="margin-top:2px;">${escapeHtml(v.note)}</div>` : ""}
               </div>
@@ -597,7 +595,7 @@ export function renderApiKeySettingsPage(params: {
     : "";
 
   const envHtml = `
-    <div class="panel ks-panel">
+    <div class="panel ks-panel" id="ksEnvEditorPanel">
       <div class="ks-panel-head" style="margin-bottom:16px;">
         <div>
           <h2 class="panel-title" id="ksEnvFormTitle">Add ${params.isWorkspaceKey ? "global" : "key"} variable</h2>
@@ -609,7 +607,7 @@ export function renderApiKeySettingsPage(params: {
       <div class="env-editor-grid">
         <div class="field">
           <label for="ksEnvName">Key</label>
-          <input type="text" id="ksEnvName" class="input mono" placeholder="STRIPE_TEST_KEY" maxlength="64" autocomplete="off" spellcheck="false">
+          <input type="text" id="ksEnvName" class="input mono" placeholder="Enter Your Environment Variable" maxlength="64" autocomplete="off" spellcheck="false">
         </div>
         <div class="field">
           <label for="ksEnvValue">Value</label>
@@ -629,14 +627,14 @@ export function renderApiKeySettingsPage(params: {
           <span class="switch krix-switch"><input type="checkbox" id="ksEnvSecret" checked><span class="krix-slider"></span></span>
           <span>Mask value</span>
         </label>
-        <div class="cluster" style="gap:8px;">
+        <div class="env-editor-btns">
           <button type="button" id="ksCancelEnvBtn" class="btn secondary" onclick="cancelKeyEnvEdit()" hidden>Cancel</button>
           <button type="button" id="ksSaveEnvBtn" class="btn primary" onclick="saveKeyEnvVar()">Save variable</button>
         </div>
       </div>
     </div>
 
-    <div class="panel ks-panel">
+    <div class="panel ks-panel" style="overflow:visible;">
       <div class="ks-panel-head" style="margin-bottom:12px;">
         <div>
           <h2 class="panel-title">${params.isWorkspaceKey ? "Configured variables" : "Key variables"}</h2>
@@ -656,6 +654,17 @@ export function renderApiKeySettingsPage(params: {
       </div>
       ${inheritedEnvRowsHtml}
     </div>` : ""}
+
+    <div id="ksDeleteEnvModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="ksDeleteEnvTitle" onclick="if(event.target===this) closeKsDeleteEnvModal()">
+      <div class="modal-card">
+        <h3 class="modal-title" id="ksDeleteEnvTitle">Delete environment variable?</h3>
+        <p class="modal-text">Remove <strong id="ksDeleteEnvNameLabel" class="mono"></strong> from this key? Any scripts relying on it will stop receiving this value.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closeKsDeleteEnvModal()">Cancel</button>
+          <button type="button" id="ksConfirmDeleteEnvBtn" class="btn danger" onclick="confirmDeleteKeyEnvVar()">Delete variable</button>
+        </div>
+      </div>
+    </div>
   `;
 
   const bodyBySection: Record<ApiKeySettingsSection, string> = {
@@ -781,10 +790,27 @@ export function renderApiKeySettingsPage(params: {
       .env-type-tag { font-size: 11px; color: var(--fg-3); background: var(--bg-surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-full); padding: 1px 7px; }
       .env-var-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
       .env-item-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      .env-rows-list, .env-item-row { overflow: visible !important; }
+      .env-editor-btns { display: flex; align-items: center; gap: 8px; }
+      .env-kebab-wrap { position: relative; flex-shrink: 0; }
+      .env-kebab-menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        min-width: 176px;
+        padding: 4px;
+        border-radius: var(--radius-lg);
+        background: var(--bg-surface-1);
+        border: 1px solid var(--border-medium);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+        z-index: 50;
+      }
+      .env-kebab-menu[hidden] { display: none !important; }
       @media (max-width: 640px) {
         .env-editor-grid { grid-template-columns: 1fr; }
         .env-editor-footer { flex-direction: column; align-items: stretch; }
-        .env-editor-footer .cluster { justify-content: flex-end; }
+        .env-editor-btns { width: 100%; justify-content: flex-end; }
+        .env-editor-btns .btn { flex: 1; justify-content: center; }
       }
       .ks-saved-chip {
         position: fixed;
@@ -1128,7 +1154,20 @@ export function renderApiKeySettingsPage(params: {
       @media (hover: none) { .ks-nav-tile:hover { background: inherit !important; } }
       .row.ks-row { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: space-between !important; gap: 16px !important; }
       .row.ks-row > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
-      .row.ks-row > .switch, .row.ks-row > .btn, .row.ks-row > .badge, .row.ks-row > .cluster { flex-shrink: 0 !important; }
+      .row.ks-row > .switch, .row.ks-row > .btn, .row.ks-row > .badge, .row.ks-row > .cluster, .row.ks-row > .env-kebab-wrap { flex-shrink: 0 !important; }
+      @media (max-width: 640px) {
+        .row.ks-row.action-row,
+        .row.ks-row:has(.danger-zone-btn, .friendly-zone-btn, .krix-custom-dropdown) {
+          flex-direction: column !important;
+          align-items: stretch !important;
+          gap: 12px !important;
+        }
+        .row.ks-row.action-row > .btn,
+        .row.ks-row:has(.danger-zone-btn, .friendly-zone-btn) > .btn {
+          width: 100% !important;
+          min-width: 0 !important;
+        }
+      }
 
     </style>
 
@@ -1667,6 +1706,32 @@ export function renderApiKeySettingsPage(params: {
 
       renderKeyToolsPage();
 
+      let pendingKsDeleteEnvName = '';
+
+      function closeAllKsEnvKebabs() {
+        document.querySelectorAll('.env-kebab-menu').forEach(m => { m.hidden = true; });
+        document.querySelectorAll('.env-kebab-wrap .krix-kebab-trigger').forEach(b => b.setAttribute('aria-expanded', 'false'));
+      }
+      function toggleKsEnvKebab(trigger, ev) {
+        if (ev) ev.stopPropagation();
+        const wrap = trigger.closest('.env-kebab-wrap');
+        const menu = wrap?.querySelector('.env-kebab-menu');
+        if (!menu) return;
+        const willOpen = menu.hidden;
+        closeAllKsEnvKebabs();
+        menu.hidden = !willOpen;
+        trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      }
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.env-kebab-wrap')) closeAllKsEnvKebabs();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeAllKsEnvKebabs();
+          closeKsDeleteEnvModal();
+        }
+      });
+
       function toggleKsEnvInputMask() {
         const inp = document.getElementById('ksEnvValue');
         if (!inp) return;
@@ -1679,18 +1744,24 @@ export function renderApiKeySettingsPage(params: {
         const shown = valEl.dataset.revealed === 'true';
         valEl.textContent = shown ? (valEl.dataset.masked || '') : (valEl.dataset.secret || '');
         valEl.dataset.revealed = shown ? 'false' : 'true';
+        const lbl = btn.querySelector('.env-reveal-label');
+        if (lbl) lbl.textContent = shown ? 'Show value' : 'Hide value';
+        closeAllKsEnvKebabs();
       }
       async function copyKsEnvValue(btn) {
         const row = btn.closest('[data-env-name]');
         const valEl = row?.querySelector('.ks-env-val');
+        const secret = valEl?.dataset.secret || '';
+        closeAllKsEnvKebabs();
         try {
-          await navigator.clipboard.writeText(valEl?.dataset.secret || '');
+          await navigator.clipboard.writeText(secret);
           if (window.showToast) window.showToast('Value copied', 'success');
         } catch {
           if (window.showToast) window.showToast('Copy failed', 'error');
         }
       }
       function editKeyEnvVar(btn) {
+        closeAllKsEnvKebabs();
         const nameEl = document.getElementById('ksEnvName');
         const valEl = document.getElementById('ksEnvValue');
         const noteEl = document.getElementById('ksEnvNote');
@@ -1704,9 +1775,10 @@ export function renderApiKeySettingsPage(params: {
         if (noteEl) noteEl.value = btn.dataset.note || '';
         if (secEl) secEl.checked = btn.dataset.secret !== 'false';
         if (titleEl) titleEl.textContent = 'Edit variable';
-        if (saveBtn) saveBtn.textContent = 'Save variable';
+        if (saveBtn) saveBtn.textContent = 'Save changes';
         if (cancelBtn) cancelBtn.hidden = false;
-        nameEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const panel = document.getElementById('ksEnvEditorPanel');
+        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
         valEl.focus();
       }
       function cancelKeyEnvEdit() {
@@ -1740,7 +1812,7 @@ export function renderApiKeySettingsPage(params: {
           const res = await fetch('/settings/api/env-vars', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope: 'key', keyId: ${jsKeyId}, name, value, secret, note })
+            body: JSON.stringify({ scope: isWorkspaceKey ? 'global' : 'key', keyId: keyId, name, value, secret, note })
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Failed to save variable');
@@ -1751,18 +1823,41 @@ export function renderApiKeySettingsPage(params: {
           if (btn) { btn.disabled = false; btn.textContent = 'Save variable'; }
         }
       }
-      async function deleteKeyEnvVar(name) {
+      function openKsDeleteEnvModal(name) {
+        closeAllKsEnvKebabs();
+        pendingKsDeleteEnvName = name || '';
+        const lbl = document.getElementById('ksDeleteEnvNameLabel');
+        if (lbl) lbl.textContent = pendingKsDeleteEnvName;
+        const m = document.getElementById('ksDeleteEnvModal');
+        if (m) {
+          if (m.parentNode !== document.body) document.body.appendChild(m);
+          m.hidden = false;
+          m.style.display = 'flex';
+        }
+      }
+      function closeKsDeleteEnvModal() {
+        pendingKsDeleteEnvName = '';
+        const m = document.getElementById('ksDeleteEnvModal');
+        if (m) { m.hidden = true; m.style.display = 'none'; }
+      }
+      async function confirmDeleteKeyEnvVar() {
+        if (!pendingKsDeleteEnvName) return;
+        const name = pendingKsDeleteEnvName;
+        const btn = document.getElementById('ksConfirmDeleteEnvBtn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Deleting...'; }
         try {
           const res = await fetch('/settings/api/env-vars', {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope: 'key', keyId: ${jsKeyId}, name })
+            body: JSON.stringify({ scope: isWorkspaceKey ? 'global' : 'key', keyId: keyId, name })
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Failed to delete variable');
+          closeKsDeleteEnvModal();
           if (window.showToast) window.showToast('Deleted ' + name, 'success');
           setTimeout(() => window.location.reload(), 200);
         } catch (err) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Delete variable'; }
           if (window.showToast) window.showToast(err.message, 'error');
         }
       }
